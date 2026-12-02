@@ -5,3 +5,4 @@
 - [x] Yönetim: takım + logo ekle/sil, maç ekle/sil, maç sonucu gir
 - [x] Sanal puanla bahis: bakiye, kupon kaydı, sonuç girilince kazanan belli olur, puan durumu
 - [x] Giriş sayfasına "Arkadaşlar arasındadır" yazısı
+- [x] Yönetici puan durumunda görünmesin; giriş sayfasında kayıt + 1000 puan bilgisi

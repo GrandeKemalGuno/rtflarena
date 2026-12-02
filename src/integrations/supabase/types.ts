@@ -159,6 +159,7 @@ export type Database = {
           balance: number
           created_at: string
           id: string
+          is_admin: boolean
           name: string
           name_key: string
         }
@@ -167,6 +168,7 @@ export type Database = {
           balance?: number
           created_at?: string
           id?: string
+          is_admin?: boolean
           name: string
           name_key: string
         }
@@ -174,6 +176,7 @@ export type Database = {
           balance?: number
           created_at?: string
           id?: string
+          is_admin?: boolean
           name?: string
           name_key?: string
         }

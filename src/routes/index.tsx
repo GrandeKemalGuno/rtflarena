@@ -355,6 +355,9 @@ function Leaderboard({ board }: { board: Board }) {
       <h2 id="leaders-title" className="text-xl text-accent">
         Puan Durumu
       </h2>
+      {board.leaderboard.length === 0 && (
+        <p className="mt-2 text-sm text-muted-foreground">Henüz kayıt olan yok.</p>
+      )}
       <ol className="mt-3 space-y-1 text-sm">
         {board.leaderboard.map((p, i) => (
           <li

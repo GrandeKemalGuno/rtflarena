@@ -15,6 +15,13 @@
       "when": 1796245338047,
       "tag": "0001_virtual_points_betting",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796245838870,
+      "tag": "0002_hide_admin_from_leaderboard",
+      "breakpoints": true
     }
   ]
 }

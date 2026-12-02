@@ -76,7 +76,9 @@ function LoginPage() {
             <p className="mt-2 text-sm font-semibold uppercase tracking-wide text-foreground">
               Arkadaşlar arasındadır
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">Sadece davetliler girebilir.</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              İsmini ve sana verilen kodu yaz, kaydın açılsın. Herkes 1000 puanla başlar.
+            </p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="name">İsim</Label>
@@ -92,7 +94,7 @@ function LoginPage() {
             </p>
           )}
           <Button type="submit" className="w-full" size="lg" disabled={busy}>
-            {busy ? "Giriliyor…" : "Giriş yap"}
+            {busy ? "Giriliyor…" : "Kayıt ol / Giriş yap"}
           </Button>
         </form>
         <div className="kilim-border" />

@@ -127,7 +127,12 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       .eq("player_id", viewer.id)
       .order("created_at", { ascending: false })
       .limit(30),
-    db.from("players").select("id, name, balance").order("balance", { ascending: false }).limit(50),
+    db
+      .from("players")
+      .select("id, name, balance")
+      .eq("is_admin", false)
+      .order("balance", { ascending: false })
+      .limit(50),
   ]);
   for (const res of [teamsRes, matchesRes, couponsRes, playersRes]) {
     if (res.error) throw new Error(res.error.message);
@@ -201,6 +206,11 @@ export const login = createServerFn({ method: "POST" })
         .single();
       if (created.error) throw new Error(created.error.message);
       playerId = created.data.id;
+    }
+    if (isAdmin) {
+      // The owner's own name stays out of the leaderboard.
+      const flagged = await db.from("players").update({ is_admin: true }).eq("id", playerId);
+      if (flagged.error) throw new Error(flagged.error.message);
     }
     const session = await useSession<GateSession>(sessionConfig());
     await session.update({ playerId, role: isAdmin ? "admin" : "user" });
