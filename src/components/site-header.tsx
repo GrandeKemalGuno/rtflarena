@@ -1,12 +1,12 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Coins, LogOut, Settings, Trophy } from "lucide-react";
+import { LogOut, Settings, Trophy } from "lucide-react";
 
 import banner from "@/assets/rtfl-bet-banner.jpg.asset.json";
 import { Button } from "@/components/ui/button";
 import type { Viewer } from "@/lib/bet.functions";
 import { logout } from "@/lib/bet.functions";
-import { formatPoints } from "@/lib/format";
+import { Gems } from "@/components/gems";
 
 export function SiteHeader({ viewer, page }: { viewer: Viewer; page: "home" | "admin" }) {
   const router = useRouter();
@@ -38,9 +38,8 @@ export function SiteHeader({ viewer, page }: { viewer: Viewer; page: "home" | "a
           <p className="mr-auto text-sm text-muted-foreground">
             Hoş geldin, <span className="font-semibold text-foreground">{viewer.name}</span>
           </p>
-          <p className="flex items-center gap-1.5 rounded-md border border-accent/50 px-3 py-1.5 text-sm font-semibold text-accent">
-            <Coins className="size-4" aria-hidden="true" />
-            {formatPoints(viewer.balance)} puan
+          <p className="rounded-md border border-gem/60 bg-gem/10 px-3 py-1.5 text-base font-bold">
+            <Gems value={viewer.balance} />
           </p>
           {viewer.isAdmin &&
             (page === "home" ? (
