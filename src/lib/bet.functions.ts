@@ -190,12 +190,14 @@ export const login = createServerFn({ method: "POST" })
       .object({
         name: z.string().trim().min(2).max(24),
         code: z.string().min(1).max(200),
+        asAdmin: z.boolean(),
       })
       .parse(data),
   )
   .handler(async ({ data }) => {
-    const isAdmin = codeMatches(data.code, process.env["ADMIN_PASSWORD"]);
-    const isUser = codeMatches(data.code, process.env["SITE_PASSWORD"]);
+    // Members register with the site code on the main form; the admin code only works on the admin form.
+    const isAdmin = data.asAdmin && codeMatches(data.code, process.env["ADMIN_PASSWORD"]);
+    const isUser = !data.asAdmin && codeMatches(data.code, process.env["SITE_PASSWORD"]);
     if (!isAdmin && !isUser) {
       await new Promise((r) => setTimeout(r, 600)); // slows down guessing
       return { ok: false as const, error: "Kod yanlış." };

@@ -34,6 +34,7 @@ function LoginPage() {
   const [busy, setBusy] = useState(false);
   // The button stays off until the page is interactive, so the code is never sent by a plain browser submit.
   const [ready, setReady] = useState(false);
+  const [asAdmin, setAsAdmin] = useState(false);
   useEffect(() => setReady(true), []);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -52,7 +53,7 @@ function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await doLogin({ data: { name, code } });
+      const res = await doLogin({ data: { name, code, asAdmin } });
       if (res.ok) await router.navigate({ to: "/", replace: true });
       else setError(res.error);
     } catch {
@@ -80,7 +81,9 @@ function LoginPage() {
               Arkadaşlar arasındadır
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              İsmini ve sana verilen kodu yaz, kaydın açılsın. Herkes 1000 puanla başlar.
+              {asAdmin
+                ? "Yönetici girişi: ismini ve yönetici kodunu yaz."
+                : "İsmini ve sana verilen kodu yaz, kaydın açılsın. Herkes 1000 puanla başlar."}
             </p>
           </div>
           <div className="space-y-2">
@@ -88,7 +91,7 @@ function LoginPage() {
             <Input id="name" name="name" autoComplete="nickname" maxLength={24} required />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="code">Şifre (kod)</Label>
+            <Label htmlFor="code">{asAdmin ? "Yönetici kodu" : "Giriş kodu"}</Label>
             <Input id="code" name="code" type="password" autoComplete="current-password" required />
           </div>
           {error && (
@@ -97,8 +100,21 @@ function LoginPage() {
             </p>
           )}
           <Button type="submit" className="w-full" size="lg" disabled={busy || !ready}>
-            {busy ? "Giriliyor…" : "Kayıt ol / Giriş yap"}
+            {busy ? "Giriliyor…" : asAdmin ? "Yönetici olarak gir" : "Kayıt ol"}
           </Button>
+          <div className="border-t border-border pt-4 text-center">
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              onClick={() => {
+                setAsAdmin((v) => !v);
+                setError(null);
+              }}
+            >
+              {asAdmin ? "Üye kaydına dön" : "Yönetici girişi"}
+            </Button>
+          </div>
         </form>
         <div className="kilim-border" />
       </div>

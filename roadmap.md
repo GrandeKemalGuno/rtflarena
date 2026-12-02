@@ -9,3 +9,4 @@
 - [x] Yönetimde kayıtlı üyeler listesi (silme ile)
 - [x] "Fikstür açıklanmadı" yazısı
 - [x] Bir cihazdan tek hesap
+- [x] Giriş sayfası: üstte üye kaydı, altta ayrı yönetici girişi
