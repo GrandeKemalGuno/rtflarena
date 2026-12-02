@@ -6,3 +6,6 @@
 - [x] Sanal puanla bahis: bakiye, kupon kaydı, sonuç girilince kazanan belli olur, puan durumu
 - [x] Giriş sayfasına "Arkadaşlar arasındadır" yazısı
 - [x] Yönetici puan durumunda görünmesin; giriş sayfasında kayıt + 1000 puan bilgisi
+- [x] Yönetimde kayıtlı üyeler listesi (silme ile)
+- [x] "Fikstür açıklanmadı" yazısı
+- [x] Bir cihazdan tek hesap

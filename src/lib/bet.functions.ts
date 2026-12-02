@@ -37,6 +37,7 @@ export type CouponDTO = {
     status: CouponStatus;
   }[];
 };
+export type MemberDTO = { id: string; name: string; balance: number; createdAt: string };
 export type Board = {
   viewer: Viewer;
   teams: TeamDTO[];
@@ -56,6 +57,13 @@ function sessionConfig() {
     cookie: { httpOnly: true, secure: true, sameSite: "none" as const, path: "/" },
   };
 }
+
+// Remembers which member this browser registered as, so one device cannot open several accounts.
+function deviceConfig() {
+  return { ...sessionConfig(), name: "rtfl-device", maxAge: 60 * 60 * 24 * 365 };
+}
+
+type DeviceSession = { playerId?: string };
 
 function codeMatches(input: string, expected: string | undefined): boolean {
   if (!expected) return false;
@@ -190,7 +198,7 @@ export const login = createServerFn({ method: "POST" })
     const isUser = codeMatches(data.code, process.env["SITE_PASSWORD"]);
     if (!isAdmin && !isUser) {
       await new Promise((r) => setTimeout(r, 600)); // slows down guessing
-      return { ok: false as const };
+      return { ok: false as const, error: "Kod yanlış." };
     }
     const db = await admin();
     const nameKey = data.name.toLocaleLowerCase("tr-TR").replace(/\s+/g, " ");
@@ -198,6 +206,22 @@ export const login = createServerFn({ method: "POST" })
     const existing = await db.from("players").select("id").eq("name_key", nameKey).maybeSingle();
     if (existing.error) throw new Error(existing.error.message);
     playerId = existing.data?.id;
+
+    const device = await useSession<DeviceSession>(deviceConfig());
+    if (!isAdmin && device.data.playerId && device.data.playerId !== playerId) {
+      const owner = await db
+        .from("players")
+        .select("name")
+        .eq("id", device.data.playerId)
+        .maybeSingle();
+      if (owner.error) throw new Error(owner.error.message);
+      if (owner.data) {
+        return {
+          ok: false as const,
+          error: `Bu cihazda zaten "${owner.data.name}" adına kayıt var. Birden fazla hesap açılamaz.`,
+        };
+      }
+    }
     if (!playerId) {
       const created = await db
         .from("players")
@@ -212,6 +236,7 @@ export const login = createServerFn({ method: "POST" })
       const flagged = await db.from("players").update({ is_admin: true }).eq("id", playerId);
       if (flagged.error) throw new Error(flagged.error.message);
     }
+    if (!isAdmin) await device.update({ playerId });
     const session = await useSession<GateSession>(sessionConfig());
     await session.update({ playerId, role: isAdmin ? "admin" : "user" });
     return { ok: true as const };
@@ -230,8 +255,39 @@ export const getBoard = createServerFn({ method: "GET" }).handler(async () => {
 
 export const getAdminBoard = createServerFn({ method: "GET" }).handler(async () => {
   const viewer = await requireAdmin();
-  return loadBoard(viewer);
+  const db = await admin();
+  const [board, members] = await Promise.all([
+    loadBoard(viewer),
+    db
+      .from("players")
+      .select("id, name, balance, created_at")
+      .eq("is_admin", false)
+      .order("created_at", { ascending: false }),
+  ]);
+  if (members.error) throw new Error(members.error.message);
+  return {
+    ...board,
+    members: members.data.map(
+      (m): MemberDTO => ({
+        id: m.id,
+        name: m.name,
+        balance: Number(m.balance),
+        createdAt: m.created_at,
+      }),
+    ),
+  };
 });
+
+export const deleteMember = createServerFn({ method: "POST" })
+  .inputValidator((data) => z.object({ id: z.string().uuid() }).parse(data))
+  .handler(async ({ data }) => {
+    const viewer = await requireAdmin();
+    if (data.id === viewer.id) return { ok: false as const, error: "Kendi kaydını silemezsin." };
+    const db = await admin();
+    const { error } = await db.from("players").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });
 
 const PLACE_ERRORS: Record<string, string> = {
   INSUFFICIENT: "Puanın yetmiyor.",

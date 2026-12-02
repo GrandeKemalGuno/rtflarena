@@ -110,8 +110,7 @@ function HomePage() {
           </h1>
           {board.matches.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground">
-              Henüz maç eklenmedi.
-              {board.viewer.isAdmin && " Yönetim sayfasından takım ve maç ekleyebilirsin."}
+              Fikstür açıklanmadı
             </p>
           ) : (
             board.matches.map((m) => (

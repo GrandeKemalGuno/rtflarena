@@ -1,6 +1,6 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import banner from "@/assets/rtfl-bet-banner.jpg.asset.json";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,9 @@ function LoginPage() {
   const doLogin = useServerFn(login);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The button stays off until the page is interactive, so the code is never sent by a plain browser submit.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -51,7 +54,7 @@ function LoginPage() {
     try {
       const res = await doLogin({ data: { name, code } });
       if (res.ok) await router.navigate({ to: "/", replace: true });
-      else setError("Kod yanlış.");
+      else setError(res.error);
     } catch {
       setError("Giriş yapılamadı, tekrar dene.");
     } finally {
@@ -70,7 +73,7 @@ function LoginPage() {
       <div className="absolute inset-0 bg-scrim" aria-hidden="true" />
       <div className="relative w-full max-w-sm overflow-hidden rounded-lg border border-accent/60 bg-card shadow-gold">
         <div className="kilim-border" />
-        <form onSubmit={onSubmit} className="space-y-5 p-6" noValidate>
+        <form onSubmit={onSubmit} method="post" className="space-y-5 p-6" noValidate>
           <div className="text-center">
             <h1 className="text-3xl text-accent">RTFL BET</h1>
             <p className="mt-2 text-sm font-semibold uppercase tracking-wide text-foreground">
@@ -93,7 +96,7 @@ function LoginPage() {
               {error}
             </p>
           )}
-          <Button type="submit" className="w-full" size="lg" disabled={busy}>
+          <Button type="submit" className="w-full" size="lg" disabled={busy || !ready}>
             {busy ? "Giriliyor…" : "Kayıt ol / Giriş yap"}
           </Button>
         </form>

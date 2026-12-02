@@ -36,3 +36,4 @@ use the editor.
 - Balance changes (placing, settling, cancelling coupons) happen only inside the SQL functions `place_coupon`, `settle_match`, `remove_match`. Why: they must be atomic and never double-pay.
 - Market keys and win rules live only in `src/lib/markets.ts`; the server passes `winningKeys()` to `settle_match`. Why: one source of truth, covered by tests.
 - Team logos are resized in the browser and stored as small data URLs on the team row. Why: keeps logos behind the gate without a storage bucket.
+- One-account-per-device is enforced in `login` with a second long-lived encrypted cookie (`rtfl-device`) that survives logout; the admin code bypasses it. Why: there are no real accounts to tie a member to.

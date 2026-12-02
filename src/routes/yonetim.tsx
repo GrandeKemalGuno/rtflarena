@@ -13,13 +13,15 @@ import {
   addMatch,
   addTeam,
   deleteMatch,
+  deleteMember,
   deleteTeam,
   getAdminBoard,
   settleMatch,
   type MatchDTO,
+  type MemberDTO,
   type TeamDTO,
 } from "@/lib/bet.functions";
-import { formatKickoff } from "@/lib/format";
+import { formatKickoff, formatPoints } from "@/lib/format";
 import { fileToLogoDataUrl } from "@/lib/logo";
 import { MARKET_GROUPS, parseOdd } from "@/lib/markets";
 
@@ -77,8 +79,56 @@ function AdminPage() {
             </ul>
           )}
         </section>
+        <MembersPanel members={board.members} onChange={refresh} />
       </main>
     </div>
+  );
+}
+
+function MembersPanel({ members, onChange }: { members: MemberDTO[]; onChange: () => Promise<void> }) {
+  const remove = useServerFn(deleteMember);
+
+  async function onDelete(member: MemberDTO) {
+    if (!window.confirm(`${member.name} kaydı, puanı ve kuponlarıyla birlikte silinsin mi?`)) return;
+    try {
+      const res = await remove({ data: { id: member.id } });
+      if (res.ok) toast.success("Üye silindi.");
+      else toast.error(res.error);
+      await onChange();
+    } catch {
+      toast.error("Üye silinemedi.");
+    }
+  }
+
+  return (
+    <section aria-labelledby="members-title" className="rounded-lg border border-border bg-card p-4">
+      <h2 id="members-title" className="text-xl text-accent">
+        Kayıtlı üyeler ({members.length})
+      </h2>
+      {members.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">Henüz kayıt olan yok.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-border text-sm">
+          {members.map((m) => (
+            <li key={m.id} className="flex items-center gap-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">{m.name}</p>
+                <p className="text-xs text-muted-foreground">Kayıt: {formatKickoff(m.createdAt)}</p>
+              </div>
+              <span className="shrink-0 font-semibold text-accent">{formatPoints(m.balance)} puan</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`${m.name} üyesini sil`}
+                onClick={() => onDelete(m)}
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
