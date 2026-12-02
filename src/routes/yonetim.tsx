@@ -1,0 +1,407 @@
+import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { SiteHeader } from "@/components/site-header";
+import { TeamLogo } from "@/components/team-logo";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  addMatch,
+  addTeam,
+  deleteMatch,
+  deleteTeam,
+  getAdminBoard,
+  settleMatch,
+  type MatchDTO,
+  type TeamDTO,
+} from "@/lib/bet.functions";
+import { formatKickoff } from "@/lib/format";
+import { fileToLogoDataUrl } from "@/lib/logo";
+import { MARKET_GROUPS, parseOdd } from "@/lib/markets";
+
+export const Route = createFileRoute("/yonetim")({
+  loader: () => getAdminBoard(),
+  head: () => ({
+    meta: [
+      { title: "Yönetim — RTFL Bet" },
+      { name: "description", content: "RTFL Bet yönetim sayfası: takım, maç ve sonuç girişi." },
+      { name: "robots", content: "noindex" },
+      { property: "og:title", content: "Yönetim — RTFL Bet" },
+      { property: "og:description", content: "Takım, maç ve sonuç girişi." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: AdminPage,
+});
+
+const selectClass =
+  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
+
+function AdminPage() {
+  const board = Route.useLoaderData();
+  const router = useRouter();
+  const teams = useMemo(() => new Map(board.teams.map((t) => [t.id, t])), [board.teams]);
+  const refresh = () => router.invalidate();
+
+  return (
+    <div className="min-h-screen pb-10">
+      <SiteHeader viewer={board.viewer} page="admin" />
+      <main className="mx-auto max-w-6xl space-y-8 px-4 py-6">
+        <h1 className="text-2xl text-accent">Yönetim</h1>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <TeamsPanel teams={board.teams} onChange={refresh} />
+          <MatchForm teams={board.teams} onChange={refresh} />
+        </div>
+        <section aria-labelledby="admin-matches" className="rounded-lg border border-border bg-card p-4">
+          <h2 id="admin-matches" className="text-xl text-accent">
+            Maçlar
+          </h2>
+          {board.matches.length === 0 ? (
+            <p className="mt-2 text-sm text-muted-foreground">Henüz maç yok.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-border">
+              {board.matches.map((m) => (
+                <MatchRow
+                  key={m.id}
+                  match={m}
+                  home={teams.get(m.homeTeamId)}
+                  away={teams.get(m.awayTeamId)}
+                  onChange={refresh}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
+
+function TeamsPanel({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Promise<void> }) {
+  const add = useServerFn(addTeam);
+  const remove = useServerFn(deleteTeam);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const formEl = e.currentTarget;
+    const form = new FormData(formEl);
+    const name = String(form.get("name") ?? "").trim();
+    const file = form.get("logo");
+    if (!name) {
+      toast.error("Takım adını yaz.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const logo = file instanceof File && file.size > 0 ? await fileToLogoDataUrl(file) : null;
+      const res = await add({ data: { name, logo } });
+      if (res.ok) {
+        toast.success("Takım eklendi.");
+        formEl.reset();
+        await onChange();
+      } else {
+        toast.error(res.error);
+      }
+    } catch {
+      toast.error("Takım eklenemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDelete(team: TeamDTO) {
+    if (!window.confirm(`${team.name} ve bu takımın maçları silinsin mi?`)) return;
+    try {
+      await remove({ data: { id: team.id } });
+      toast.success("Takım silindi.");
+      await onChange();
+    } catch {
+      toast.error("Takım silinemedi.");
+    }
+  }
+
+  return (
+    <section aria-labelledby="teams-title" className="rounded-lg border border-border bg-card p-4">
+      <h2 id="teams-title" className="text-xl text-accent">
+        Takımlar
+      </h2>
+      <form onSubmit={onSubmit} className="mt-3 space-y-3" noValidate>
+        <div className="space-y-2">
+          <Label htmlFor="team-name">Takım adı</Label>
+          <Input id="team-name" name="name" maxLength={40} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="team-logo">Logo</Label>
+          <Input id="team-logo" name="logo" type="file" accept="image/*" />
+        </div>
+        <Button type="submit" disabled={busy}>
+          {busy ? "Ekleniyor…" : "Takım ekle"}
+        </Button>
+      </form>
+      {teams.length > 0 && (
+        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+          {teams.map((t) => (
+            <li key={t.id} className="flex items-center gap-2 rounded-md bg-secondary p-2 text-sm">
+              <TeamLogo name={t.name} logo={t.logo} className="size-8" />
+              <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`${t.name} takımını sil`}
+                onClick={() => onDelete(t)}
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function MatchForm({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Promise<void> }) {
+  const add = useServerFn(addMatch);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const formEl = e.currentTarget;
+    const form = new FormData(formEl);
+    const homeTeamId = String(form.get("home") ?? "");
+    const awayTeamId = String(form.get("away") ?? "");
+    const kickoffRaw = String(form.get("kickoff") ?? "");
+    if (!homeTeamId || !awayTeamId) {
+      toast.error("İki takımı da seç.");
+      return;
+    }
+    if (homeTeamId === awayTeamId) {
+      toast.error("Takımlar farklı olmalı.");
+      return;
+    }
+    const kickoff = new Date(kickoffRaw);
+    if (!kickoffRaw || Number.isNaN(kickoff.getTime())) {
+      toast.error("Maç tarihini ve saatini seç.");
+      return;
+    }
+    const odds: Record<string, number> = {};
+    for (const g of MARKET_GROUPS) {
+      for (const o of g.options) {
+        const raw = String(form.get(`odd-${o.key}`) ?? "").trim();
+        if (!raw) continue;
+        const value = parseOdd(raw);
+        if (value === null) {
+          toast.error(`${g.title} – ${o.label}: geçerli bir oran yaz (örn. 1.85).`);
+          return;
+        }
+        odds[o.key] = value;
+      }
+    }
+    if (Object.keys(odds).length === 0) {
+      toast.error("En az bir oran gir.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await add({
+        data: {
+          homeTeamId,
+          awayTeamId,
+          league: String(form.get("league") ?? "").trim(),
+          kickoff: kickoff.toISOString(),
+          odds,
+        },
+      });
+      toast.success("Maç eklendi.");
+      formEl.reset();
+      await onChange();
+    } catch {
+      toast.error("Maç eklenemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="match-form-title" className="rounded-lg border border-border bg-card p-4">
+      <h2 id="match-form-title" className="text-xl text-accent">
+        Maç ekle
+      </h2>
+      {teams.length < 2 ? (
+        <p className="mt-2 text-sm text-muted-foreground">Maç eklemek için önce en az iki takım ekle.</p>
+      ) : (
+        <form onSubmit={onSubmit} className="mt-3 space-y-4" noValidate>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="home">Ev sahibi</Label>
+              <select id="home" name="home" className={selectClass} defaultValue="">
+                <option value="" disabled>
+                  Seç
+                </option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="away">Deplasman</Label>
+              <select id="away" name="away" className={selectClass} defaultValue="">
+                <option value="" disabled>
+                  Seç
+                </option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="league">Lig / turnuva</Label>
+              <Input id="league" name="league" maxLength={60} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="kickoff">Tarih ve saat</Label>
+              <Input id="kickoff" name="kickoff" type="datetime-local" />
+            </div>
+          </div>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Oranlar — boş bıraktığın seçenek sitede görünmez.
+            </p>
+            {MARKET_GROUPS.map((g) => (
+              <fieldset key={g.id}>
+                <legend className="mb-1 text-sm font-medium">{g.title}</legend>
+                <div className="flex gap-2">
+                  {g.options.map((o) => (
+                    <div key={o.key} className="flex-1">
+                      <Label htmlFor={`odd-${o.key}`} className="text-xs text-muted-foreground">
+                        {o.label}
+                      </Label>
+                      <Input
+                        id={`odd-${o.key}`}
+                        name={`odd-${o.key}`}
+                        inputMode="decimal"
+                        placeholder="1.85"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+          </div>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Ekleniyor…" : "Maç ekle"}
+          </Button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function MatchRow({
+  match,
+  home,
+  away,
+  onChange,
+}: {
+  match: MatchDTO;
+  home: TeamDTO | undefined;
+  away: TeamDTO | undefined;
+  onChange: () => Promise<void>;
+}) {
+  const remove = useServerFn(deleteMatch);
+  const settle = useServerFn(settleMatch);
+  const [homeScore, setHomeScore] = useState("");
+  const [awayScore, setAwayScore] = useState("");
+  const [busy, setBusy] = useState(false);
+  const finished = match.homeScore !== null && match.awayScore !== null;
+  const title = `${home?.name ?? "?"} – ${away?.name ?? "?"}`;
+
+  async function onSettle() {
+    if (!/^\d{1,2}$/.test(homeScore) || !/^\d{1,2}$/.test(awayScore)) {
+      toast.error("İki takımın da gol sayısını yaz.");
+      return;
+    }
+    if (!window.confirm(`${title} sonucu ${homeScore} - ${awayScore} olarak kaydedilsin mi? Sonradan değiştirilemez.`)) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await settle({
+        data: { id: match.id, homeScore: Number(homeScore), awayScore: Number(awayScore) },
+      });
+      if (res.ok) toast.success("Sonuç girildi, kuponlar hesaplandı.");
+      else toast.error(res.error);
+      await onChange();
+    } catch {
+      toast.error("Sonuç girilemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDelete() {
+    if (!window.confirm(`${title} maçı silinsin mi? Bekleyen kuponlarda bu maç iptal sayılır.`)) return;
+    try {
+      await remove({ data: { id: match.id } });
+      toast.success("Maç silindi.");
+      await onChange();
+    } catch {
+      toast.error("Maç silinemedi.");
+    }
+  }
+
+  return (
+    <li className="flex flex-wrap items-center gap-3 py-3 text-sm">
+      <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+        <TeamLogo name={home?.name ?? "?"} logo={home?.logo} className="size-8" />
+        <TeamLogo name={away?.name ?? "?"} logo={away?.logo} className="size-8" />
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{title}</p>
+          <p className="text-xs text-muted-foreground">
+            {match.league ? `${match.league} · ` : ""}
+            {formatKickoff(match.kickoff)}
+          </p>
+        </div>
+      </div>
+      {finished ? (
+        <span className="font-display text-lg text-accent">
+          {match.homeScore} - {match.awayScore}
+        </span>
+      ) : (
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label={`${home?.name ?? "Ev sahibi"} gol`}
+            inputMode="numeric"
+            className="w-14 text-center"
+            value={homeScore}
+            onChange={(e) => setHomeScore(e.target.value)}
+          />
+          <span aria-hidden="true">-</span>
+          <Input
+            aria-label={`${away?.name ?? "Deplasman"} gol`}
+            inputMode="numeric"
+            className="w-14 text-center"
+            value={awayScore}
+            onChange={(e) => setAwayScore(e.target.value)}
+          />
+          <Button size="sm" disabled={busy} onClick={onSettle}>
+            Sonucu gir
+          </Button>
+        </div>
+      )}
+      <Button variant="ghost" size="icon" aria-label={`${title} maçını sil`} onClick={onDelete}>
+        <Trash2 />
+      </Button>
+    </li>
+  );
+}

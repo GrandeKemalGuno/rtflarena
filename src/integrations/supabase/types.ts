@@ -14,10 +14,100 @@ export type Database = {
   }
   public: {
     Tables: {
+      coupon_selections: {
+        Row: {
+          away_name: string
+          coupon_id: string
+          home_name: string
+          id: string
+          market_key: string
+          match_id: string | null
+          odd: number
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          away_name: string
+          coupon_id: string
+          home_name: string
+          id?: string
+          market_key: string
+          match_id?: string | null
+          odd: number
+          status?: string
+        }
+        Update: {
+          away_name?: string
+          coupon_id?: string
+          home_name?: string
+          id?: string
+          market_key?: string
+          match_id?: string | null
+          odd?: number
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coupon_selections_coupon_id_fkey"
+            columns: ["coupon_id"]
+            isOneToOne: false
+            referencedRelation: "coupons"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "coupon_selections_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      coupons: {
+        Row: {
+          created_at: string
+          id: string
+          payout: number
+          player_id: string
+          stake: number
+          status: string
+          total_odds: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          payout?: number
+          player_id: string
+          stake: number
+          status?: string
+          total_odds: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          payout?: number
+          player_id?: string
+          stake?: number
+          status?: string
+          total_odds?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coupons_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       matches: {
         Row: {
+          away_score: number | null
           away_team_id: string
           created_at: string
+          home_score: number | null
           home_team_id: string
           id: string
           kickoff: string
@@ -26,8 +116,10 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          away_score?: number | null
           away_team_id: string
           created_at?: string
+          home_score?: number | null
           home_team_id: string
           id?: string
           kickoff: string
@@ -35,8 +127,10 @@ export type Database = {
           odds?: NonNullable<Json>
         }
         Update: {
+          away_score?: number | null
           away_team_id?: string
           created_at?: string
+          home_score?: number | null
           home_team_id?: string
           id?: string
           kickoff?: string
@@ -59,6 +153,31 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      players: {
+        Row: {
+          balance: number
+          created_at: string
+          id: string
+          name: string
+          name_key: string
+        }
+        ComputedFields: never
+        Insert: {
+          balance?: number
+          created_at?: string
+          id?: string
+          name: string
+          name_key: string
+        }
+        Update: {
+          balance?: number
+          created_at?: string
+          id?: string
+          name?: string
+          name_key?: string
+        }
+        Relationships: []
       }
       teams: {
         Row: {
@@ -87,7 +206,21 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      evaluate_coupon: { Args: { p_coupon: string }; Returns: undefined }
+      place_coupon: {
+        Args: { p_picks: Json; p_player: string; p_stake: number }
+        Returns: string
+      }
+      remove_match: { Args: { p_match: string }; Returns: undefined }
+      settle_match: {
+        Args: {
+          p_away: number
+          p_home: number
+          p_keys: string[]
+          p_match: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

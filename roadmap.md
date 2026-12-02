@@ -1,0 +1,7 @@
+# Roadmap
+
+- [x] Giriş: isim + kod (giriş kodu / yönetici kodu)
+- [x] Maç listesi ve oranlar (MS, 1.5/2.5/3.5 Alt-Üst, KG)
+- [x] Yönetim: takım + logo ekle/sil, maç ekle/sil, maç sonucu gir
+- [x] Sanal puanla bahis: bakiye, kupon kaydı, sonuç girilince kazanan belli olur, puan durumu
+- [x] Giriş sayfasına "Arkadaşlar arasındadır" yazısı
