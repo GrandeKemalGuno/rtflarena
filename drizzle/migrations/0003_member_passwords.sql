@@ -1,0 +1,1 @@
+ALTER TABLE public.players ADD COLUMN password_hash text;

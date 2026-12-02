@@ -184,33 +184,122 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
 
 export const getViewer = createServerFn({ method: "GET" }).handler(async () => readViewer());
 
+const PBKDF2_ITERATIONS = 100_000;
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function derivePassword(password: string, saltHex: string): Promise<string> {
+  const salt = new Uint8Array((saltHex.match(/.{2}/g) ?? []).map((h) => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS },
+    key,
+    256,
+  );
+  return toHex(new Uint8Array(bits));
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  return `${salt}:${await derivePassword(password, salt)}`;
+}
+
+async function passwordMatches(password: string, stored: string | null): Promise<boolean> {
+  const [salt, hash] = (stored ?? "").split(":");
+  if (!salt || !hash) return false;
+  const derived = await derivePassword(password, salt);
+  return timingSafeEqual(Buffer.from(derived, "hex"), Buffer.from(hash, "hex"));
+}
+
+async function slowFail(error: string) {
+  await new Promise((r) => setTimeout(r, 600)); // slows down guessing
+  return { ok: false as const, error };
+}
+
+// Three ways in: a member registers (own password + the invite code), a member signs in
+// (name + own password), or the owner signs in with the admin code.
 export const login = createServerFn({ method: "POST" })
   .inputValidator((data) =>
     z
-      .object({
-        name: z.string().trim().min(2).max(24),
-        code: z.string().min(1).max(200),
-        asAdmin: z.boolean(),
-      })
+      .discriminatedUnion("mode", [
+        z.object({
+          mode: z.literal("register"),
+          name: z.string().trim().min(2).max(24),
+          password: z.string().min(4).max(100),
+          code: z.string().min(1).max(200),
+        }),
+        z.object({
+          mode: z.literal("login"),
+          name: z.string().trim().min(2).max(24),
+          password: z.string().min(1).max(100),
+        }),
+        z.object({
+          mode: z.literal("admin"),
+          name: z.string().trim().min(2).max(24),
+          code: z.string().min(1).max(200),
+        }),
+      ])
       .parse(data),
   )
   .handler(async ({ data }) => {
-    // Members register with the site code on the main form; the admin code only works on the admin form.
-    const isAdmin = data.asAdmin && codeMatches(data.code, process.env["ADMIN_PASSWORD"]);
-    const isUser = !data.asAdmin && codeMatches(data.code, process.env["SITE_PASSWORD"]);
-    if (!isAdmin && !isUser) {
-      await new Promise((r) => setTimeout(r, 600)); // slows down guessing
-      return { ok: false as const, error: "Kod yanlış." };
-    }
     const db = await admin();
     const nameKey = data.name.toLocaleLowerCase("tr-TR").replace(/\s+/g, " ");
-    let playerId: string | undefined;
-    const existing = await db.from("players").select("id").eq("name_key", nameKey).maybeSingle();
+    const existing = await db
+      .from("players")
+      .select("id, is_admin, password_hash")
+      .eq("name_key", nameKey)
+      .maybeSingle();
     if (existing.error) throw new Error(existing.error.message);
-    playerId = existing.data?.id;
+    let playerId = existing.data?.id;
+    const session = await useSession<GateSession>(sessionConfig());
 
+    if (data.mode === "admin") {
+      if (!codeMatches(data.code, process.env["ADMIN_PASSWORD"])) {
+        return slowFail("Yönetici kodu yanlış.");
+      }
+      if (!playerId) {
+        const created = await db
+          .from("players")
+          .insert({ name: data.name, name_key: nameKey, is_admin: true })
+          .select("id")
+          .single();
+        if (created.error) throw new Error(created.error.message);
+        playerId = created.data.id;
+      } else if (!existing.data?.is_admin) {
+        // The owner's own name stays out of the leaderboard.
+        const flagged = await db.from("players").update({ is_admin: true }).eq("id", playerId);
+        if (flagged.error) throw new Error(flagged.error.message);
+      }
+      await session.update({ playerId, role: "admin" });
+      return { ok: true as const };
+    }
+
+    if (data.mode === "login") {
+      const ok =
+        !!existing.data &&
+        !existing.data.is_admin &&
+        (await passwordMatches(data.password, existing.data.password_hash));
+      if (!ok || !playerId) return slowFail("İsim ya da şifre yanlış.");
+      await session.update({ playerId, role: "user" });
+      return { ok: true as const };
+    }
+
+    if (!codeMatches(data.code, process.env["SITE_PASSWORD"])) {
+      return slowFail("Davet kodu yanlış. Kodu yöneticiden al.");
+    }
+    if (existing.data) {
+      return { ok: false as const, error: "Bu isim alınmış. Kayıtlıysan Giriş yap bölümünü kullan." };
+    }
     const device = await useSession<DeviceSession>(deviceConfig());
-    if (!isAdmin && device.data.playerId && device.data.playerId !== playerId) {
+    if (device.data.playerId) {
       const owner = await db
         .from("players")
         .select("name")
@@ -224,23 +313,21 @@ export const login = createServerFn({ method: "POST" })
         };
       }
     }
-    if (!playerId) {
-      const created = await db
-        .from("players")
-        .insert({ name: data.name, name_key: nameKey })
-        .select("id")
-        .single();
-      if (created.error) throw new Error(created.error.message);
-      playerId = created.data.id;
+    const created = await db
+      .from("players")
+      .insert({
+        name: data.name,
+        name_key: nameKey,
+        password_hash: await hashPassword(data.password),
+      })
+      .select("id")
+      .single();
+    if (created.error) {
+      if (created.error.code === "23505") return { ok: false as const, error: "Bu isim alınmış." };
+      throw new Error(created.error.message);
     }
-    if (isAdmin) {
-      // The owner's own name stays out of the leaderboard.
-      const flagged = await db.from("players").update({ is_admin: true }).eq("id", playerId);
-      if (flagged.error) throw new Error(flagged.error.message);
-    }
-    if (!isAdmin) await device.update({ playerId });
-    const session = await useSession<GateSession>(sessionConfig());
-    await session.update({ playerId, role: isAdmin ? "admin" : "user" });
+    await device.update({ playerId: created.data.id });
+    await session.update({ playerId: created.data.id, role: "user" });
     return { ok: true as const };
   });
 

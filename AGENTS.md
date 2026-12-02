@@ -31,7 +31,7 @@ use the editor.
 
 ## Project rules
 
-- Access is a shared-code gate, not user accounts: `src/lib/bet.functions.ts` checks the site/admin codes server-side and keeps the player in an encrypted session cookie. Why: the owner hands out one code; no sign-up flow.
+- Access is custom, not Cloud Auth: `login` in `src/lib/bet.functions.ts` handles member registration (own password hashed with PBKDF2 + the owner's invite code), member sign-in and the owner's admin code, and keeps the player in an encrypted session cookie. Why: members have only a name, no email.
 - All tables have RLS on with no policies; every read/write goes through gated server functions using the service-role client loaded inside the handler. Why: nothing may be readable without the code.
 - Balance changes (placing, settling, cancelling coupons) happen only inside the SQL functions `place_coupon`, `settle_match`, `remove_match`. Why: they must be atomic and never double-pay.
 - Market keys and win rules live only in `src/lib/markets.ts`; the server passes `winningKeys()` to `settle_match`. Why: one source of truth, covered by tests.

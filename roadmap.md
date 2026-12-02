@@ -10,3 +10,4 @@
 - [x] "Fikstür açıklanmadı" yazısı
 - [x] Bir cihazdan tek hesap
 - [x] Giriş sayfası: üstte üye kaydı, altta ayrı yönetici girişi
+- [x] Üyeler kendi şifresini belirleyip kayıt olur, sonra isim + şifreyle girer

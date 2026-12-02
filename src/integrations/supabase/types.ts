@@ -162,6 +162,7 @@ export type Database = {
           is_admin: boolean
           name: string
           name_key: string
+          password_hash: string | null
         }
         ComputedFields: never
         Insert: {
@@ -171,6 +172,7 @@ export type Database = {
           is_admin?: boolean
           name: string
           name_key: string
+          password_hash?: string | null
         }
         Update: {
           balance?: number
@@ -179,6 +181,7 @@ export type Database = {
           is_admin?: boolean
           name?: string
           name_key?: string
+          password_hash?: string | null
         }
         Relationships: []
       }
