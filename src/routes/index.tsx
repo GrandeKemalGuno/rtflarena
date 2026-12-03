@@ -1,7 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader } from "@/components/site-header";
@@ -18,7 +18,7 @@ import {
   type MatchDTO,
   type TeamDTO,
 } from "@/lib/bet.functions";
-import { formatKickoff, formatOdd, formatPoints } from "@/lib/format";
+import { countdownParts, formatKickoff, formatOdd, formatPoints } from "@/lib/format";
 import { MARKET_GROUPS, optionLabel, potentialWin, totalOdds } from "@/lib/markets";
 import { cn } from "@/lib/utils";
 
@@ -50,7 +50,15 @@ function HomePage() {
   const [slip, setSlip] = useState<Slip>({});
   const [stake, setStake] = useState("50");
   const [busy, setBusy] = useState(false);
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  const [ticking, setTicking] = useState(false);
+
+  useEffect(() => {
+    setTicking(true);
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const teams = useMemo(() => new Map(board.teams.map((t) => [t.id, t])), [board.teams]);
 
@@ -105,9 +113,17 @@ function HomePage() {
       <SiteHeader viewer={board.viewer} page="home" />
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[1fr_340px]">
         <section aria-labelledby="matches-title" className="space-y-4">
-          <h1 id="matches-title" className="text-2xl text-accent">
-            Maçlar
-          </h1>
+          <div className="flex items-center gap-3">
+            <h1 id="matches-title" className="text-2xl text-accent">
+              Maçlar
+            </h1>
+            <span className="h-px flex-1 bg-gradient-to-r from-accent/60 to-transparent" />
+            {board.matches.length > 0 && (
+              <span className="rounded-full border border-accent/40 px-2.5 py-0.5 text-xs font-semibold text-accent">
+                {board.matches.length} maç
+              </span>
+            )}
+          </div>
           {board.matches.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground">
               Fikstür açıklanmadı
@@ -120,6 +136,7 @@ function HomePage() {
                 home={teams.get(m.homeTeamId)}
                 away={teams.get(m.awayTeamId)}
                 open={isOpen(m, now)}
+                countdown={ticking ? countdownParts(m.kickoff, now) : null}
                 selected={slip[m.id]}
                 onPick={(key) => toggle(m.id, key)}
               />
@@ -218,6 +235,7 @@ function MatchCard({
   home,
   away,
   open,
+  countdown,
   selected,
   onPick,
 }: {
@@ -225,37 +243,73 @@ function MatchCard({
   home: TeamDTO | undefined;
   away: TeamDTO | undefined;
   open: boolean;
+  countdown: ReturnType<typeof countdownParts>;
   selected: string | undefined;
   onPick: (key: string) => void;
 }) {
   const finished = match.homeScore !== null && match.awayScore !== null;
   const groups = MARKET_GROUPS.filter((g) => g.options.some((o) => match.odds[o.key] !== undefined));
   return (
-    <article className="rounded-lg border border-border bg-card p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="font-semibold uppercase tracking-wide">{match.league || "Maç"}</span>
-        <span>
-          {finished ? "Bitti" : open ? formatKickoff(match.kickoff) : `${formatKickoff(match.kickoff)} · Kapandı`}
+    <article className="match-card overflow-hidden rounded-2xl border border-accent/25">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5 text-xs">
+        <span className="rounded-full bg-accent/15 px-2.5 py-1 font-semibold uppercase tracking-wide text-accent">
+          {match.league || "Maç"}
+        </span>
+        <span className="flex items-center gap-2 text-muted-foreground">
+          {formatKickoff(match.kickoff)}
+          {finished ? (
+            <span className="rounded-full bg-secondary px-2 py-0.5 font-semibold text-foreground">Bitti</span>
+          ) : open ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-gem/15 px-2 py-0.5 font-semibold text-gem">
+              <span className="size-1.5 rounded-full bg-gem" /> Açık
+            </span>
+          ) : (
+            <span className="rounded-full bg-destructive/20 px-2 py-0.5 font-semibold text-destructive">
+              Kapandı
+            </span>
+          )}
         </span>
       </div>
-      <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <TeamLogo name={home?.name ?? "?"} logo={home?.logo} />
-          <span className="truncate font-semibold">{home?.name}</span>
+
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-5 sm:gap-4">
+        <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+          <TeamLogo name={home?.name ?? "?"} logo={home?.logo} className="size-14 sm:size-16" />
+          <span className="w-full truncate text-sm font-semibold sm:text-base">{home?.name}</span>
         </div>
-        <span className="font-display text-lg text-accent">
-          {finished ? `${match.homeScore} - ${match.awayScore}` : "vs"}
-        </span>
-        <div className="flex min-w-0 items-center justify-end gap-2">
-          <span className="truncate text-right font-semibold">{away?.name}</span>
-          <TeamLogo name={away?.name ?? "?"} logo={away?.logo} />
+        <div className="flex flex-col items-center gap-2">
+          {finished ? (
+            <span className="font-display text-3xl text-accent sm:text-4xl">
+              {match.homeScore} - {match.awayScore}
+            </span>
+          ) : countdown ? (
+            <div role="timer" aria-label="Maça kalan süre" className="flex flex-col items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                Başlamasına
+              </span>
+              <div className="flex gap-1 sm:gap-1.5">
+                {countdown.days > 0 && <TimeBox value={countdown.days} unit="gün" />}
+                <TimeBox value={countdown.hours} unit="sa" />
+                <TimeBox value={countdown.minutes} unit="dk" />
+                <TimeBox value={countdown.seconds} unit="sn" />
+              </div>
+            </div>
+          ) : (
+            <span className="font-display text-2xl text-accent">VS</span>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+          <TeamLogo name={away?.name ?? "?"} logo={away?.logo} className="size-14 sm:size-16" />
+          <span className="w-full truncate text-sm font-semibold sm:text-base">{away?.name}</span>
         </div>
       </div>
+
       {groups.length > 0 && (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 border-t border-border/60 bg-background/40 p-4 sm:grid-cols-2">
           {groups.map((g) => (
             <div key={g.id} className={g.id === "ms" ? "sm:col-span-2" : undefined}>
-              <p className="mb-1 text-xs font-medium text-muted-foreground">{g.title}</p>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {g.title}
+              </p>
               <div className="flex gap-2">
                 {g.options.map((o) => {
                   const odd = match.odds[o.key];
@@ -268,14 +322,18 @@ function MatchCard({
                       aria-pressed={active}
                       onClick={() => onPick(o.key)}
                       className={cn(
-                        "flex flex-1 items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                        "flex flex-1 flex-col items-center gap-0.5 rounded-xl border px-2 py-2 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50",
                         active
-                          ? "border-accent bg-accent text-accent-foreground"
-                          : "border-border bg-secondary hover:border-accent",
+                          ? "border-accent bg-accent text-accent-foreground shadow-gold"
+                          : "border-border/70 bg-secondary/70 hover:-translate-y-0.5 hover:border-accent",
                       )}
                     >
-                      <span className={active ? "font-medium" : "text-muted-foreground"}>{o.label}</span>
-                      <span className="font-bold">{odd !== undefined ? formatOdd(odd) : "—"}</span>
+                      <span className={cn("text-xs", active ? "font-medium" : "text-muted-foreground")}>
+                        {o.label}
+                      </span>
+                      <span className="text-base font-bold tabular-nums">
+                        {odd !== undefined ? formatOdd(odd) : "—"}
+                      </span>
                     </button>
                   );
                 })}
@@ -285,6 +343,17 @@ function MatchCard({
         </div>
       )}
     </article>
+  );
+}
+
+function TimeBox({ value, unit }: { value: number; unit: string }) {
+  return (
+    <span className="flex min-w-9 flex-col items-center rounded-lg border border-accent/30 bg-background/70 px-1.5 py-1 sm:min-w-11">
+      <span className="font-display text-base leading-none text-accent tabular-nums sm:text-lg">
+        {String(value).padStart(2, "0")}
+      </span>
+      <span className="mt-0.5 text-[10px] leading-none text-muted-foreground">{unit}</span>
+    </span>
   );
 }
 

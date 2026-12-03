@@ -18,3 +18,18 @@ export function formatPoints(value: number): string {
 export function formatOdd(value: number): string {
   return value.toFixed(2);
 }
+
+/** Başlama saatine kalan süre; süre dolduysa null. */
+export function countdownParts(
+  kickoffIso: string,
+  now: number,
+): { days: number; hours: number; minutes: number; seconds: number } | null {
+  const left = Math.floor((new Date(kickoffIso).getTime() - now) / 1000);
+  if (!(left > 0)) return null;
+  return {
+    days: Math.floor(left / 86400),
+    hours: Math.floor((left % 86400) / 3600),
+    minutes: Math.floor((left % 3600) / 60),
+    seconds: left % 60,
+  };
+}
