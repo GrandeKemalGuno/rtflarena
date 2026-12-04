@@ -31,6 +31,8 @@
 
 @theme inline {
   --color-gem: var(--gem);
+  --color-notice: var(--notice);
+  --color-notice-foreground: var(--notice-foreground);
   --font-display: "Alfa Slab One", ui-serif, serif;
   --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
   --shadow-gold: var(--shadow-gold);
@@ -111,6 +113,8 @@
   --sidebar-border: oklch(0.38 0.06 50);
   --sidebar-ring: oklch(0.8 0.13 80);
   --gem: oklch(0.76 0.2 150);
+  --notice: oklch(1 0 0);
+  --notice-foreground: oklch(0.2 0.03 265);
   --shadow-gold: 0 0 0 1px oklch(0.8 0.13 80 / 0.5), 0 8px 24px -8px oklch(0.8 0.13 80 / 0.35);
   --scrim: linear-gradient(to bottom, oklch(0.17 0.03 265 / 0.35), oklch(0.17 0.03 265 / 0.95));
 }

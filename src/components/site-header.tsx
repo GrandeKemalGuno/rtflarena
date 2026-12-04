@@ -25,7 +25,7 @@ export function SiteHeader({ viewer, page }: { viewer: Viewer; page: "home" | "a
           alt="RTFL Bet"
           width={1920}
           height={1080}
-          className="block h-auto w-full"
+          className="block aspect-[1920/840] w-full object-cover object-[50%_55%]"
         />
       </Link>
       <div className="kilim-border" />

@@ -17,5 +17,6 @@
 - [x] Yönetimde gönderilen tüm tahminler, kimin gönderdiğiyle
 - [x] Davet kodu kalıyor (kullanıcı kararı)
 - [x] Yönetimde yönetici girişleri listesi; yönetici kodu değiştirildi
+- [x] Siteye girince kapatılabilir beyaz uyarı penceresi; üst görsel kısaltıldı
 - [ ] Maça az kala uygulama içi bildirim — kaç dakika kala olacağı sorulacak
 - [ ] Maç listesinde lig / saat / tahmin türü filtresi
