@@ -19,18 +19,14 @@ export function SiteHeader({ viewer, page }: { viewer: Viewer; page: "home" | "a
 
   return (
     <header>
-      <Link
-        to="/"
-        aria-label="RTFL Bet ana sayfa"
-        className="relative block h-40 overflow-hidden sm:h-56 md:h-72"
-      >
+      <Link to="/" aria-label="RTFL Bet ana sayfa" className="block">
         <img
           src={banner.url}
-          alt=""
-          aria-hidden="true"
-          className="absolute inset-0 size-full scale-110 object-cover blur-md"
+          alt="RTFL Bet"
+          width={1920}
+          height={1080}
+          className="block h-auto w-full"
         />
-        <img src={banner.url} alt="RTFL Bet" className="relative mx-auto h-full object-contain" />
       </Link>
       <div className="kilim-border" />
       <div className="border-b border-border bg-card">
