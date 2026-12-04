@@ -21,7 +21,6 @@ import {
 import { countdownParts, formatKickoff, formatOdd, formatPoints } from "@/lib/format";
 import { MARKET_GROUPS, optionLabel, potentialWin, totalOdds } from "@/lib/markets";
 import { cn } from "@/lib/utils";
-import squad from "@/assets/rtfl-bet-kadro.png.asset.json";
 
 export const Route = createFileRoute("/")({
   loader: () => getBoard(),
@@ -114,13 +113,6 @@ function HomePage() {
       <SiteHeader viewer={board.viewer} page="home" />
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[1fr_340px]">
         <section aria-labelledby="matches-title" className="space-y-4">
-          <img
-            src={squad.url}
-            alt="RTFL Bet kadrosu: Bahis Baronu Alextr, Derin Devlet Emre, Jet Sosyete Fahri Bey, Ünlü Futbolcu Mugi"
-            width={1920}
-            height={1080}
-            className="aspect-video w-full rounded-lg border border-accent/40 object-cover shadow-lg"
-          />
           <div className="flex items-center gap-3">
             <h1 id="matches-title" className="text-2xl text-accent">
               Maçlar

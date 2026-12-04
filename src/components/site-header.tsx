@@ -2,7 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { LogOut, Settings, Trophy } from "lucide-react";
 
-import banner from "@/assets/rtfl-bet-banner.jpg.asset.json";
+import banner from "@/assets/rtfl-bet-kadro.png.asset.json";
 import { Button } from "@/components/ui/button";
 import type { Viewer } from "@/lib/bet.functions";
 import { logout } from "@/lib/bet.functions";
