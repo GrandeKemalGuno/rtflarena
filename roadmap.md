@@ -15,6 +15,7 @@
 - [x] Girişte "ücretsiz tahmin simülasyonu" uyarısı
 - [x] Yeni terimler: Tahmin Listem / Tahmini Gönder / Kullanılacak Puan / Kazanılacak Puan / Puan Çarpanı (1.43x)
 - [x] Yönetimde gönderilen tüm tahminler, kimin gönderdiğiyle
-- [ ] Davet kodunu kaldırma — kullanıcı kararını bekliyor
+- [x] Davet kodu kalıyor (kullanıcı kararı)
+- [x] Yönetimde yönetici girişleri listesi; yönetici kodu değiştirildi
 - [ ] Maça az kala uygulama içi bildirim — kaç dakika kala olacağı sorulacak
 - [ ] Maç listesinde lig / saat / tahmin türü filtresi
