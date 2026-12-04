@@ -12,3 +12,9 @@
 - [x] Giriş sayfası: üstte üye kaydı, altta ayrı yönetici girişi
 - [x] Üyeler kendi şifresini belirleyip kayıt olur, sonra isim + şifreyle girer
 - [x] Eklenen 16 takıma kulüp logoları
+- [x] Girişte "ücretsiz tahmin simülasyonu" uyarısı
+- [x] Yeni terimler: Tahmin Listem / Tahmini Gönder / Kullanılacak Puan / Kazanılacak Puan / Puan Çarpanı (1.43x)
+- [x] Yönetimde gönderilen tüm tahminler, kimin gönderdiğiyle
+- [ ] Davet kodunu kaldırma — kullanıcı kararını bekliyor
+- [ ] Maça az kala uygulama içi bildirim — kaç dakika kala olacağı sorulacak
+- [ ] Maç listesinde lig / saat / tahmin türü filtresi

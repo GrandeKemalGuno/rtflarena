@@ -37,6 +37,7 @@ export type CouponDTO = {
     status: CouponStatus;
   }[];
 };
+export type AdminCouponDTO = CouponDTO & { playerName: string };
 export type MemberDTO = { id: string; name: string; balance: number; createdAt: string };
 export type Board = {
   viewer: Viewer;
@@ -119,6 +120,45 @@ function cleanOdds(raw: unknown): Odds {
   return out;
 }
 
+type CouponRow = {
+  id: string;
+  stake: number;
+  total_odds: number;
+  status: string;
+  payout: number;
+  created_at: string;
+  coupon_selections: {
+    id: string;
+    market_key: string;
+    odd: number;
+    home_name: string;
+    away_name: string;
+    status: string;
+  }[];
+};
+
+const COUPON_COLUMNS =
+  "id, stake, total_odds, status, payout, created_at, coupon_selections(id, market_key, odd, home_name, away_name, status)";
+
+function toCoupon(c: CouponRow): CouponDTO {
+  return {
+    id: c.id,
+    stake: Number(c.stake),
+    totalOdds: Number(c.total_odds),
+    status: asStatus(c.status),
+    payout: Number(c.payout),
+    createdAt: c.created_at,
+    selections: c.coupon_selections.map((s) => ({
+      id: s.id,
+      marketKey: s.market_key,
+      odd: Number(s.odd),
+      homeName: s.home_name,
+      awayName: s.away_name,
+      status: asStatus(s.status),
+    })),
+  };
+}
+
 async function loadBoard(viewer: Viewer): Promise<Board> {
   const db = await admin();
   const [teamsRes, matchesRes, couponsRes, playersRes] = await Promise.all([
@@ -129,9 +169,7 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       .order("kickoff"),
     db
       .from("coupons")
-      .select(
-        "id, stake, total_odds, status, payout, created_at, coupon_selections(id, market_key, odd, home_name, away_name, status)",
-      )
+      .select(COUPON_COLUMNS)
       .eq("player_id", viewer.id)
       .order("created_at", { ascending: false })
       .limit(30),
@@ -158,22 +196,7 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       homeScore: m.home_score,
       awayScore: m.away_score,
     })),
-    coupons: (couponsRes.data ?? []).map((c) => ({
-      id: c.id,
-      stake: Number(c.stake),
-      totalOdds: Number(c.total_odds),
-      status: asStatus(c.status),
-      payout: Number(c.payout),
-      createdAt: c.created_at,
-      selections: c.coupon_selections.map((s) => ({
-        id: s.id,
-        marketKey: s.market_key,
-        odd: Number(s.odd),
-        homeName: s.home_name,
-        awayName: s.away_name,
-        status: asStatus(s.status),
-      })),
-    })),
+    coupons: (couponsRes.data ?? []).map(toCoupon),
     leaderboard: (playersRes.data ?? []).map((p) => ({
       id: p.id,
       name: p.name,
@@ -345,8 +368,13 @@ export const getBoard = createServerFn({ method: "GET" }).handler(async () => {
 export const getAdminBoard = createServerFn({ method: "GET" }).handler(async () => {
   const viewer = await requireAdmin();
   const db = await admin();
-  const [board, members] = await Promise.all([
+  const [board, allCoupons, members] = await Promise.all([
     loadBoard(viewer),
+    db
+      .from("coupons")
+      .select(`${COUPON_COLUMNS}, players(name)`)
+      .order("created_at", { ascending: false })
+      .limit(200),
     db
       .from("players")
       .select("id, name, balance, created_at")
@@ -354,8 +382,12 @@ export const getAdminBoard = createServerFn({ method: "GET" }).handler(async () 
       .order("created_at", { ascending: false }),
   ]);
   if (members.error) throw new Error(members.error.message);
+  if (allCoupons.error) throw new Error(allCoupons.error.message);
   return {
     ...board,
+    allCoupons: allCoupons.data.map(
+      (c): AdminCouponDTO => ({ ...toCoupon(c), playerName: c.players?.name ?? "?" }),
+    ),
     members: members.data.map(
       (m): MemberDTO => ({
         id: m.id,
@@ -380,9 +412,9 @@ export const deleteMember = createServerFn({ method: "POST" })
 
 const PLACE_ERRORS: Record<string, string> = {
   INSUFFICIENT: "Puanın yetmiyor.",
-  CLOSED: "Kupondaki bir maç kapanmış ya da oranı kaldırılmış. Kuponu güncelle.",
+  CLOSED: "Listendeki bir maç kapanmış ya da puan çarpanı kaldırılmış. Listeni güncelle.",
   BAD_STAKE: "Geçerli bir puan gir.",
-  BAD_PICKS: "Kupon geçersiz.",
+  BAD_PICKS: "Tahmin listesi geçersiz.",
 };
 
 export const placeCoupon = createServerFn({ method: "POST" })
@@ -407,7 +439,7 @@ export const placeCoupon = createServerFn({ method: "POST" })
     });
     if (error) {
       const code = Object.keys(PLACE_ERRORS).find((k) => error.message.includes(k));
-      if (code) return { ok: false as const, error: PLACE_ERRORS[code] ?? "Kupon oynanamadı." };
+      if (code) return { ok: false as const, error: PLACE_ERRORS[code] ?? "Tahmin gönderilemedi." };
       throw new Error(error.message);
     }
     return { ok: true as const };

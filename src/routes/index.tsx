@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { CouponCard } from "@/components/coupon-card";
 import { SiteHeader } from "@/components/site-header";
 import { TeamLogo } from "@/components/team-logo";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,6 @@ import {
   placeCoupon,
   type Board,
   type CouponDTO,
-  type CouponStatus,
   type MatchDTO,
   type TeamDTO,
 } from "@/lib/bet.functions";
@@ -26,10 +26,10 @@ export const Route = createFileRoute("/")({
   loader: () => getBoard(),
   head: () => ({
     meta: [
-      { title: "RTFL Bet — Maçlar ve Oranlar" },
-      { name: "description", content: "RTFL Bet: davetli arkadaş grubu için puanla oynanan maç kuponları." },
-      { property: "og:title", content: "RTFL Bet — Maçlar ve Oranlar" },
-      { property: "og:description", content: "Davetli arkadaş grubu için puanla oynanan maç kuponları." },
+      { title: "RTFL Bet — Maç Tahminleri" },
+      { name: "description", content: "RTFL Bet: RTFL oyuncuları için ücretsiz, puanla oynanan maç tahmin simülasyonu." },
+      { property: "og:title", content: "RTFL Bet — Maç Tahminleri" },
+      { property: "og:description", content: "RTFL oyuncuları için ücretsiz, puanla oynanan maç tahmin simülasyonu." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -82,7 +82,7 @@ function HomePage() {
   async function submit() {
     if (picks.length === 0) return;
     if (stakeValue < 1) {
-      toast.error("Yatırmak istediğin puanı tam sayı olarak gir.");
+      toast.error("Kullanmak istediğin puanı tam sayı olarak gir.");
       return;
     }
     if (stakeValue > board.viewer.balance) {
@@ -95,14 +95,14 @@ function HomePage() {
         data: { stake: stakeValue, picks: picks.map((p) => ({ matchId: p.match.id, key: p.key })) },
       });
       if (res.ok) {
-        toast.success("Kupon oynandı. Bol şans!");
+        toast.success("Tahmin gönderildi. Bol şans!");
         setSlip({});
       } else {
         toast.error(res.error);
       }
       await router.invalidate();
     } catch {
-      toast.error("Kupon oynanamadı, tekrar dene.");
+      toast.error("Tahmin gönderilemedi, tekrar dene.");
     } finally {
       setBusy(false);
     }
@@ -153,11 +153,11 @@ function HomePage() {
             <div className="kilim-border" />
             <div className="space-y-4 p-4">
               <h2 id="slip-title" className="text-xl text-accent">
-                Kupon
+                Tahmin Listem
               </h2>
               {picks.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  Kupona eklemek için bir orana dokun.
+                  Tahmin listene eklemek için bir puan çarpanına dokun.
                 </p>
               ) : (
                 <ul className="space-y-2">
@@ -172,11 +172,11 @@ function HomePage() {
                         </p>
                         <p className="text-muted-foreground">{optionLabel(p.key)}</p>
                       </div>
-                      <span className="font-bold text-accent">{formatOdd(p.odd)}</span>
+                      <span className="font-bold text-accent">{formatOdd(p.odd)}x</span>
                       <button
                         type="button"
                         onClick={() => toggle(p.match.id, p.key)}
-                        aria-label="Kupondan çıkar"
+                        aria-label="Tahmin listesinden çıkar"
                         className="rounded p-0.5 text-muted-foreground hover:text-foreground"
                       >
                         <X className="size-4" />
@@ -186,7 +186,7 @@ function HomePage() {
                 </ul>
               )}
               <div className="space-y-2">
-                <Label htmlFor="stake">Yatırılacak puan</Label>
+                <Label htmlFor="stake">Kullanılacak Puan</Label>
                 <Input
                   id="stake"
                   inputMode="numeric"
@@ -196,18 +196,18 @@ function HomePage() {
               </div>
               <dl className="space-y-1 text-sm">
                 <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Toplam oran</dt>
-                  <dd className="font-bold">{picks.length ? formatOdd(totalOdds(odds)) : "—"}</dd>
+                  <dt className="text-muted-foreground">Toplam Puan Çarpanı</dt>
+                  <dd className="font-bold">{picks.length ? `${formatOdd(totalOdds(odds))}x` : "—"}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Olası kazanç</dt>
+                  <dt className="text-muted-foreground">Kazanılacak Puan</dt>
                   <dd className="font-bold text-accent">
-                    {picks.length ? `${formatPoints(potentialWin(stakeValue, odds))} puan` : "—"}
+                    {picks.length ? formatPoints(potentialWin(stakeValue, odds)) : "—"}
                   </dd>
                 </div>
               </dl>
               <Button className="w-full" size="lg" disabled={busy || picks.length === 0} onClick={submit}>
-                {busy ? "Oynanıyor…" : "Kuponu oyna"}
+                {busy ? "Gönderiliyor…" : "Tahmini Gönder"}
               </Button>
             </div>
           </section>
@@ -222,8 +222,8 @@ function HomePage() {
           href="#kupon"
           className="fixed inset-x-0 bottom-0 flex items-center justify-between border-t border-accent/60 bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground lg:hidden"
         >
-          <span>{picks.length} maç kuponda</span>
-          <span>Oran {formatOdd(totalOdds(odds))} · Kupona git</span>
+          <span>{picks.length} maç listede</span>
+          <span>Çarpan {formatOdd(totalOdds(odds))}x · Listeye git</span>
         </a>
       )}
     </div>
@@ -332,7 +332,7 @@ function MatchCard({
                         {o.label}
                       </span>
                       <span className="text-base font-bold tabular-nums">
-                        {odd !== undefined ? formatOdd(odd) : "—"}
+                        {odd !== undefined ? `${formatOdd(odd)}x` : "—"}
                       </span>
                     </button>
                   );
@@ -357,59 +357,18 @@ function TimeBox({ value, unit }: { value: number; unit: string }) {
   );
 }
 
-const STATUS_LABEL: Record<CouponStatus, string> = {
-  pending: "Bekliyor",
-  won: "Kazandı",
-  lost: "Kaybetti",
-  void: "İade",
-};
-
-const STATUS_CLASS: Record<CouponStatus, string> = {
-  pending: "text-muted-foreground",
-  won: "text-accent",
-  lost: "text-destructive",
-  void: "text-muted-foreground",
-};
-
 function CouponList({ coupons }: { coupons: CouponDTO[] }) {
   return (
     <section aria-labelledby="coupons-title" className="rounded-lg border border-border bg-card p-4">
       <h2 id="coupons-title" className="text-xl text-accent">
-        Kuponlarım
+        Tahminlerim
       </h2>
       {coupons.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">Henüz kupon oynamadın.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Henüz tahmin göndermedin.</p>
       ) : (
         <ul className="mt-3 space-y-3">
           {coupons.map((c) => (
-            <li key={c.id} className="rounded-md bg-secondary p-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span className={cn("font-bold", STATUS_CLASS[c.status])}>{STATUS_LABEL[c.status]}</span>
-                <span className="text-muted-foreground">
-                  {formatPoints(c.stake)} puan × {formatOdd(c.totalOdds)}
-                </span>
-              </div>
-              <ul className="mt-2 space-y-1">
-                {c.selections.map((s) => (
-                  <li key={s.id} className="flex justify-between gap-2">
-                    <span className="min-w-0 truncate">
-                      {s.homeName} – {s.awayName}
-                      <span className="text-muted-foreground"> · {optionLabel(s.marketKey)}</span>
-                    </span>
-                    <span className={cn("shrink-0 font-semibold", STATUS_CLASS[s.status])}>
-                      {s.status === "void" ? "İptal" : formatOdd(s.odd)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-right text-muted-foreground">
-                {c.status === "pending"
-                  ? `Olası kazanç ${formatPoints(c.stake * c.totalOdds)} puan`
-                  : c.status === "lost"
-                    ? "Kazanç yok"
-                    : `+${formatPoints(c.payout)} puan`}
-              </p>
-            </li>
+            <CouponCard key={c.id} coupon={c} />
           ))}
         </ul>
       )}

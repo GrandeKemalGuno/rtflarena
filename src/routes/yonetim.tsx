@@ -4,6 +4,7 @@ import { Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { CouponCard } from "@/components/coupon-card";
 import { SiteHeader } from "@/components/site-header";
 import { TeamLogo } from "@/components/team-logo";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import {
   deleteTeam,
   getAdminBoard,
   settleMatch,
+  type AdminCouponDTO,
   type MatchDTO,
   type MemberDTO,
   type TeamDTO,
@@ -79,6 +81,7 @@ function AdminPage() {
             </ul>
           )}
         </section>
+        <CouponsPanel coupons={board.allCoupons} />
         <MembersPanel members={board.members} onChange={refresh} />
       </main>
     </div>
@@ -89,7 +92,7 @@ function MembersPanel({ members, onChange }: { members: MemberDTO[]; onChange: (
   const remove = useServerFn(deleteMember);
 
   async function onDelete(member: MemberDTO) {
-    if (!window.confirm(`${member.name} kaydı, puanı ve kuponlarıyla birlikte silinsin mi?`)) return;
+    if (!window.confirm(`${member.name} kaydı, puanı ve tahminleriyle birlikte silinsin mi?`)) return;
     try {
       const res = await remove({ data: { id: member.id } });
       if (res.ok) toast.success("Üye silindi.");
@@ -125,6 +128,54 @@ function MembersPanel({ members, onChange }: { members: MemberDTO[]; onChange: (
                 <Trash2 />
               </Button>
             </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function CouponsPanel({ coupons }: { coupons: AdminCouponDTO[] }) {
+  const [member, setMember] = useState("");
+  const names = useMemo(
+    () => [...new Set(coupons.map((c) => c.playerName))].sort((a, b) => a.localeCompare(b, "tr")),
+    [coupons],
+  );
+  const shown = member ? coupons.filter((c) => c.playerName === member) : coupons;
+
+  return (
+    <section aria-labelledby="all-coupons-title" className="rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="all-coupons-title" className="text-xl text-accent">
+          Gönderilen tahminler ({shown.length})
+        </h2>
+        {names.length > 1 && (
+          <div className="w-full sm:w-56">
+            <Label htmlFor="coupon-member" className="sr-only">
+              Üyeye göre göster
+            </Label>
+            <select
+              id="coupon-member"
+              className={selectClass}
+              value={member}
+              onChange={(e) => setMember(e.target.value)}
+            >
+              <option value="">Tüm üyeler</option>
+              {names.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      {shown.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">Henüz tahmin gönderen yok.</p>
+      ) : (
+        <ul className="mt-3 grid gap-3 md:grid-cols-2">
+          {shown.map((c) => (
+            <CouponCard key={c.id} coupon={c} playerName={c.playerName} />
           ))}
         </ul>
       )}
@@ -247,14 +298,14 @@ function MatchForm({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Prom
         if (!raw) continue;
         const value = parseOdd(raw);
         if (value === null) {
-          toast.error(`${g.title} – ${o.label}: geçerli bir oran yaz (örn. 1.85).`);
+          toast.error(`${g.title} – ${o.label}: geçerli bir puan çarpanı yaz (örn. 1.85).`);
           return;
         }
         odds[o.key] = value;
       }
     }
     if (Object.keys(odds).length === 0) {
-      toast.error("En az bir oran gir.");
+      toast.error("En az bir puan çarpanı gir.");
       return;
     }
     setBusy(true);
@@ -325,7 +376,7 @@ function MatchForm({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Prom
           </div>
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Oranlar — boş bıraktığın seçenek sitede görünmez.
+              Puan çarpanları — boş bıraktığın seçenek sitede görünmez.
             </p>
             {MARKET_GROUPS.map((g) => (
               <fieldset key={g.id}>
@@ -389,7 +440,7 @@ function MatchRow({
       const res = await settle({
         data: { id: match.id, homeScore: Number(homeScore), awayScore: Number(awayScore) },
       });
-      if (res.ok) toast.success("Sonuç girildi, kuponlar hesaplandı.");
+      if (res.ok) toast.success("Sonuç girildi, tahminler hesaplandı.");
       else toast.error(res.error);
       await onChange();
     } catch {
@@ -400,7 +451,7 @@ function MatchRow({
   }
 
   async function onDelete() {
-    if (!window.confirm(`${title} maçı silinsin mi? Bekleyen kuponlarda bu maç iptal sayılır.`)) return;
+    if (!window.confirm(`${title} maçı silinsin mi? Bekleyen tahminlerde bu maç iptal sayılır.`)) return;
     try {
       await remove({ data: { id: match.id } });
       toast.success("Maç silindi.");

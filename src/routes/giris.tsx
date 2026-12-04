@@ -17,9 +17,9 @@ export const Route = createFileRoute("/giris")({
   head: () => ({
     meta: [
       { title: "Giriş — RTFL Bet" },
-      { name: "description", content: "RTFL Bet'e isminle ve sana verilen kodla gir." },
+      { name: "description", content: "RTFL Bet: RTFL oyuncuları için ücretsiz tahmin simülasyonu. Gerçek para yok." },
       { property: "og:title", content: "Giriş — RTFL Bet" },
-      { property: "og:description", content: "RTFL Bet'e isminle ve sana verilen kodla gir." },
+      { property: "og:description", content: "RTFL Bet: RTFL oyuncuları için ücretsiz tahmin simülasyonu. Gerçek para yok." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -133,6 +133,12 @@ function LoginPage() {
               </Button>
             </div>
           )}
+          <div role="note" className="rounded-md border-2 border-accent bg-accent/10 p-3 text-center">
+            <p className="text-sm font-bold uppercase tracking-wide text-accent">Uyarı</p>
+            <p className="mt-1 text-sm font-medium text-foreground">
+              Bu platform, RTFL Roblox oyunu oyuncuları için hazırlanmış tamamen ücretsiz bir tahmin simülasyonudur. Gerçek para, Robux veya maddi değeri olan hiçbir ödül kazanılmaz ve kaybedilmez.
+            </p>
+          </div>
           <p className="text-center text-sm text-muted-foreground">{COPY[mode].intro}</p>
           <div className="space-y-2">
             <Label htmlFor="name">İsim</Label>
