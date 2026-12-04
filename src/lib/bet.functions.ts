@@ -38,6 +38,7 @@ export type CouponDTO = {
   }[];
 };
 export type AdminCouponDTO = CouponDTO & { playerName: string };
+export type AdminLoginDTO = { id: string; name: string; at: string };
 export type MemberDTO = { id: string; name: string; balance: number; createdAt: string };
 export type Board = {
   viewer: Viewer;
@@ -301,6 +302,9 @@ export const login = createServerFn({ method: "POST" })
         const flagged = await db.from("players").update({ is_admin: true }).eq("id", playerId);
         if (flagged.error) throw new Error(flagged.error.message);
       }
+      // Every admin-code sign-in is recorded for the owner to review in Yönetim.
+      const logged = await db.from("admin_logins").insert({ name: data.name });
+      if (logged.error) console.error("admin_logins insert failed:", logged.error.message);
       await session.update({ playerId, role: "admin" });
       return { ok: true as const };
     }
@@ -368,7 +372,7 @@ export const getBoard = createServerFn({ method: "GET" }).handler(async () => {
 export const getAdminBoard = createServerFn({ method: "GET" }).handler(async () => {
   const viewer = await requireAdmin();
   const db = await admin();
-  const [board, allCoupons, members] = await Promise.all([
+  const [board, allCoupons, members, adminLogins] = await Promise.all([
     loadBoard(viewer),
     db
       .from("coupons")
@@ -380,13 +384,22 @@ export const getAdminBoard = createServerFn({ method: "GET" }).handler(async () 
       .select("id, name, balance, created_at")
       .eq("is_admin", false)
       .order("created_at", { ascending: false }),
+    db
+      .from("admin_logins")
+      .select("id, name, created_at")
+      .order("created_at", { ascending: false })
+      .limit(50),
   ]);
+  if (adminLogins.error) throw new Error(adminLogins.error.message);
   if (members.error) throw new Error(members.error.message);
   if (allCoupons.error) throw new Error(allCoupons.error.message);
   return {
     ...board,
     allCoupons: allCoupons.data.map(
       (c): AdminCouponDTO => ({ ...toCoupon(c), playerName: c.players?.name ?? "?" }),
+    ),
+    adminLogins: adminLogins.data.map(
+      (l): AdminLoginDTO => ({ id: l.id, name: l.name, at: l.created_at }),
     ),
     members: members.data.map(
       (m): MemberDTO => ({

@@ -29,6 +29,13 @@
       "when": 1796246538163,
       "tag": "0003_member_passwords",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796394506758,
+      "tag": "0004_admin_logins",
+      "breakpoints": true
     }
   ]
 }

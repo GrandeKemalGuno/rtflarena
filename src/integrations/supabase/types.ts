@@ -14,6 +14,25 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_logins: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+        }
+        Relationships: []
+      }
       coupon_selections: {
         Row: {
           away_name: string

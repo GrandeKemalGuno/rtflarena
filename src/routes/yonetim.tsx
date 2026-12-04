@@ -19,6 +19,7 @@ import {
   getAdminBoard,
   settleMatch,
   type AdminCouponDTO,
+  type AdminLoginDTO,
   type MatchDTO,
   type MemberDTO,
   type TeamDTO,
@@ -83,8 +84,34 @@ function AdminPage() {
         </section>
         <CouponsPanel coupons={board.allCoupons} />
         <MembersPanel members={board.members} onChange={refresh} />
+        <AdminLoginsPanel logins={board.adminLogins} />
       </main>
     </div>
+  );
+}
+
+function AdminLoginsPanel({ logins }: { logins: AdminLoginDTO[] }) {
+  return (
+    <section aria-labelledby="admin-logins-title" className="rounded-lg border border-border bg-card p-4">
+      <h2 id="admin-logins-title" className="text-xl text-accent">
+        Yönetici girişleri
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Yönetici koduyla yapılan son {logins.length} giriş. Tanımadığın bir isim görürsen kodu değiştir.
+      </p>
+      {logins.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">Henüz kayıtlı giriş yok.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-border text-sm">
+          {logins.map((l) => (
+            <li key={l.id} className="flex items-center justify-between gap-3 py-2">
+              <span className="truncate font-semibold">{l.name}</span>
+              <span className="shrink-0 text-muted-foreground">{formatKickoff(l.at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
