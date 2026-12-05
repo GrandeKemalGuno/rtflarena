@@ -4,7 +4,20 @@ import { redirect } from "@tanstack/react-router";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
-import { MARKET_KEYS, MAX_ODD, MIN_ODD, MIN_STAKE, winningKeys, type Odds } from "./markets";
+import {
+  buildExtra,
+  MARKET_KEYS,
+  MAX_EXTRA_OPTIONS,
+  MAX_EXTRAS,
+  MAX_ODD,
+  MIN_EXTRA_OPTIONS,
+  MIN_ODD,
+  MIN_STAKE,
+  parseExtras,
+  settleKeys,
+  type MarketGroup,
+  type Odds,
+} from "./markets";
 
 type GateSession = { playerId?: string; role?: "user" | "admin" };
 
@@ -17,6 +30,8 @@ export type MatchDTO = {
   league: string;
   kickoff: string;
   odds: Odds;
+  favorite: "home" | "away" | null;
+  extras: MarketGroup[];
   homeScore: number | null;
   awayScore: number | null;
 };
@@ -31,6 +46,7 @@ export type CouponDTO = {
   selections: {
     id: string;
     marketKey: string;
+    label: string | null;
     odd: number;
     homeName: string;
     awayName: string;
@@ -110,11 +126,11 @@ async function requireAdmin(): Promise<Viewer> {
   return viewer;
 }
 
-function cleanOdds(raw: unknown): Odds {
+function cleanOdds(raw: unknown, extras: MarketGroup[] = []): Odds {
   const out: Odds = {};
   if (!raw || typeof raw !== "object") return out;
   const rec = raw as Record<string, unknown>;
-  for (const key of MARKET_KEYS) {
+  for (const key of [...MARKET_KEYS, ...extras.flatMap((g) => g.options.map((o) => o.key))]) {
     const v = rec[key];
     if (typeof v === "number" && Number.isFinite(v) && v >= MIN_ODD && v <= MAX_ODD) out[key] = v;
   }
@@ -131,6 +147,7 @@ type CouponRow = {
   coupon_selections: {
     id: string;
     market_key: string;
+    label: string | null;
     odd: number;
     home_name: string;
     away_name: string;
@@ -139,7 +156,7 @@ type CouponRow = {
 };
 
 const COUPON_COLUMNS =
-  "id, stake, total_odds, status, payout, created_at, coupon_selections(id, market_key, odd, home_name, away_name, status)";
+  "id, stake, total_odds, status, payout, created_at, coupon_selections(id, market_key, label, odd, home_name, away_name, status)";
 
 function toCoupon(c: CouponRow): CouponDTO {
   return {
@@ -152,6 +169,7 @@ function toCoupon(c: CouponRow): CouponDTO {
     selections: c.coupon_selections.map((s) => ({
       id: s.id,
       marketKey: s.market_key,
+      label: s.label,
       odd: Number(s.odd),
       homeName: s.home_name,
       awayName: s.away_name,
@@ -166,7 +184,7 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
     db.from("teams").select("id, name, logo").order("name"),
     db
       .from("matches")
-      .select("id, home_team_id, away_team_id, league, kickoff, odds, home_score, away_score")
+      .select("id, home_team_id, away_team_id, league, kickoff, odds, favorite, extras, home_score, away_score")
       .order("kickoff"),
     db
       .from("coupons")
@@ -187,16 +205,21 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
   return {
     viewer,
     teams: (teamsRes.data ?? []).map((t) => ({ id: t.id, name: t.name, logo: t.logo })),
-    matches: (matchesRes.data ?? []).map((m) => ({
-      id: m.id,
-      homeTeamId: m.home_team_id,
-      awayTeamId: m.away_team_id,
-      league: m.league,
-      kickoff: m.kickoff,
-      odds: cleanOdds(m.odds),
-      homeScore: m.home_score,
-      awayScore: m.away_score,
-    })),
+    matches: (matchesRes.data ?? []).map((m) => {
+      const extras = parseExtras(m.extras);
+      return {
+        id: m.id,
+        homeTeamId: m.home_team_id,
+        awayTeamId: m.away_team_id,
+        league: m.league,
+        kickoff: m.kickoff,
+        odds: cleanOdds(m.odds, extras),
+        favorite: m.favorite === "home" || m.favorite === "away" ? m.favorite : null,
+        extras,
+        homeScore: m.home_score,
+        awayScore: m.away_score,
+      };
+    }),
     coupons: (couponsRes.data ?? []).map(toCoupon),
     leaderboard: (playersRes.data ?? []).map((p) => ({
       id: p.id,
@@ -436,7 +459,7 @@ export const placeCoupon = createServerFn({ method: "POST" })
       .object({
         stake: z.number().int().min(MIN_STAKE).max(1_000_000_000),
         picks: z
-          .array(z.object({ matchId: z.string().uuid(), key: z.enum(MARKET_KEYS as [string, ...string[]]) }))
+          .array(z.object({ matchId: z.string().uuid(), key: z.string().regex(/^[a-z0-9]{2,10}$/) }))
           .min(1)
           .max(20),
       })
@@ -511,6 +534,7 @@ export const addMatch = createServerFn({ method: "POST" })
         league: z.string().trim().max(60),
         kickoff: z.string().datetime(),
         odds: z.record(z.string(), z.number().min(MIN_ODD).max(MAX_ODD)),
+        favorite: z.enum(["home", "away"]).nullable(),
       })
       .refine((d) => d.homeTeamId !== d.awayTeamId, "Takımlar farklı olmalı")
       .parse(data),
@@ -524,6 +548,7 @@ export const addMatch = createServerFn({ method: "POST" })
       league: data.league,
       kickoff: data.kickoff,
       odds: cleanOdds(data.odds),
+      favorite: data.favorite,
     });
     if (error) throw new Error(error.message);
     return { ok: true as const };
@@ -546,17 +571,23 @@ export const settleMatch = createServerFn({ method: "POST" })
         id: z.string().uuid(),
         homeScore: z.number().int().min(0).max(99),
         awayScore: z.number().int().min(0).max(99),
+        extraWinners: z.record(z.string(), z.string().max(12)),
       })
       .parse(data),
   )
   .handler(async ({ data }) => {
     await requireAdmin();
     const db = await admin();
+    const found = await db.from("matches").select("extras").eq("id", data.id).maybeSingle();
+    if (found.error) throw new Error(found.error.message);
+    if (!found.data) return { ok: false as const, error: "Maç bulunamadı." };
+    const keys = settleKeys(data.homeScore, data.awayScore, parseExtras(found.data.extras), data.extraWinners);
+    if (!keys) return { ok: false as const, error: "Her ekstra tahmin için kazanan seçeneği seç." };
     const { error } = await db.rpc("settle_match", {
       p_match: data.id,
       p_home: data.homeScore,
       p_away: data.awayScore,
-      p_keys: winningKeys(data.homeScore, data.awayScore),
+      p_keys: keys,
     });
     if (error) {
       if (error.message.includes("ALREADY_SETTLED")) {
@@ -564,5 +595,100 @@ export const settleMatch = createServerFn({ method: "POST" })
       }
       throw new Error(error.message);
     }
+    return { ok: true as const };
+  });
+
+export const setFavorite = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z.object({ id: z.string().uuid(), favorite: z.enum(["home", "away"]).nullable() }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const { error } = await db.from("matches").update({ favorite: data.favorite }).eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });
+
+export const addExtra = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z
+      .object({
+        matchId: z.string().uuid(),
+        title: z.string().trim().min(1).max(40),
+        options: z
+          .array(
+            z.object({
+              label: z.string().trim().min(1).max(24),
+              odd: z.number().min(MIN_ODD).max(MAX_ODD),
+            }),
+          )
+          .min(MIN_EXTRA_OPTIONS)
+          .max(MAX_EXTRA_OPTIONS),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const found = await db.from("matches").select("odds, extras, home_score").eq("id", data.matchId).maybeSingle();
+    if (found.error) throw new Error(found.error.message);
+    if (!found.data) return { ok: false as const, error: "Maç bulunamadı." };
+    if (found.data.home_score !== null) {
+      return { ok: false as const, error: "Sonucu girilmiş maça ekstra tahmin eklenemez." };
+    }
+    const extras = parseExtras(found.data.extras);
+    if (extras.length >= MAX_EXTRAS) {
+      return { ok: false as const, error: `Bir maça en fazla ${MAX_EXTRAS} ekstra tahmin eklenebilir.` };
+    }
+    const extra = buildExtra(
+      extras,
+      data.title,
+      data.options.map((o) => o.label),
+    );
+    const odds = cleanOdds(found.data.odds, extras);
+    extra.options.forEach((o, i) => {
+      const odd = data.options[i]?.odd;
+      if (odd !== undefined) odds[o.key] = odd;
+    });
+    const { error } = await db
+      .from("matches")
+      .update({ odds, extras: [...extras, extra] })
+      .eq("id", data.matchId);
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });
+
+export const removeExtra = createServerFn({ method: "POST" })
+  .inputValidator((data) => z.object({ matchId: z.string().uuid(), extraId: z.string().max(8) }).parse(data))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const found = await db.from("matches").select("odds, extras, home_score").eq("id", data.matchId).maybeSingle();
+    if (found.error) throw new Error(found.error.message);
+    if (!found.data) return { ok: false as const, error: "Maç bulunamadı." };
+    if (found.data.home_score !== null) {
+      return { ok: false as const, error: "Sonucu girilmiş maçta değişiklik yapılamaz." };
+    }
+    const extras = parseExtras(found.data.extras);
+    const target = extras.find((g) => g.id === data.extraId);
+    if (!target) return { ok: true as const };
+    const keys = target.options.map((o) => o.key);
+    // Bu seçeneğe tahmin gönderen varsa kaldırılmaz: puan iadesi yalnızca maç silinince yapılır.
+    const used = await db
+      .from("coupon_selections")
+      .select("id", { count: "exact", head: true })
+      .eq("match_id", data.matchId)
+      .in("market_key", keys);
+    if (used.error) throw new Error(used.error.message);
+    if ((used.count ?? 0) > 0) {
+      return { ok: false as const, error: "Bu ekstra tahmine tahmin gönderen var, kaldırılamaz." };
+    }
+    const rest = extras.filter((g) => g.id !== data.extraId);
+    const { error } = await db
+      .from("matches")
+      .update({ odds: cleanOdds(found.data.odds, rest), extras: rest })
+      .eq("id", data.matchId);
+    if (error) throw new Error(error.message);
     return { ok: true as const };
   });

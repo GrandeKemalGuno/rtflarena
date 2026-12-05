@@ -39,6 +39,7 @@ export type Database = {
           coupon_id: string
           home_name: string
           id: string
+          label: string | null
           market_key: string
           match_id: string | null
           odd: number
@@ -50,6 +51,7 @@ export type Database = {
           coupon_id: string
           home_name: string
           id?: string
+          label?: string | null
           market_key: string
           match_id?: string | null
           odd: number
@@ -60,6 +62,7 @@ export type Database = {
           coupon_id?: string
           home_name?: string
           id?: string
+          label?: string | null
           market_key?: string
           match_id?: string | null
           odd?: number
@@ -126,6 +129,8 @@ export type Database = {
           away_score: number | null
           away_team_id: string
           created_at: string
+          extras: NonNullable<Json>
+          favorite: string | null
           home_score: number | null
           home_team_id: string
           id: string
@@ -138,6 +143,8 @@ export type Database = {
           away_score?: number | null
           away_team_id: string
           created_at?: string
+          extras?: NonNullable<Json>
+          favorite?: string | null
           home_score?: number | null
           home_team_id: string
           id?: string
@@ -149,6 +156,8 @@ export type Database = {
           away_score?: number | null
           away_team_id?: string
           created_at?: string
+          extras?: NonNullable<Json>
+          favorite?: string | null
           home_score?: number | null
           home_team_id?: string
           id?: string

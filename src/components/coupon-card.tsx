@@ -38,7 +38,7 @@ export function CouponCard({ coupon: c, playerName }: { coupon: CouponDTO; playe
           <li key={s.id} className="flex justify-between gap-2">
             <span className="min-w-0 truncate">
               {s.homeName} – {s.awayName}
-              <span className="text-muted-foreground"> · {optionLabel(s.marketKey)}</span>
+              <span className="text-muted-foreground"> · {optionLabel(s.marketKey, [], s.label)}</span>
             </span>
             <span className={cn("shrink-0 font-semibold", STATUS_CLASS[s.status])}>
               {s.status === "void" ? "İptal" : `${formatOdd(s.odd)}x`}

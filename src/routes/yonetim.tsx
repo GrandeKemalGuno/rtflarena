@@ -1,6 +1,6 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -11,12 +11,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  addExtra,
   addMatch,
   addTeam,
   deleteMatch,
   deleteMember,
   deleteTeam,
   getAdminBoard,
+  removeExtra,
+  setFavorite,
   settleMatch,
   type AdminCouponDTO,
   type AdminLoginDTO,
@@ -26,7 +29,14 @@ import {
 } from "@/lib/bet.functions";
 import { formatKickoff, formatPoints } from "@/lib/format";
 import { fileToLogoDataUrl } from "@/lib/logo";
-import { MARKET_GROUPS, parseOdd } from "@/lib/markets";
+import {
+  EXTRA_NONE,
+  MARKET_GROUPS,
+  MAX_EXTRA_OPTIONS,
+  MIN_EXTRA_OPTIONS,
+  parseOdd,
+  type MarketGroup,
+} from "@/lib/markets";
 
 export const Route = createFileRoute("/yonetim")({
   loader: () => getAdminBoard(),
@@ -305,6 +315,7 @@ function MatchForm({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Prom
     const homeTeamId = String(form.get("home") ?? "");
     const awayTeamId = String(form.get("away") ?? "");
     const kickoffRaw = String(form.get("kickoff") ?? "");
+    const favoriteRaw = String(form.get("favorite") ?? "");
     if (!homeTeamId || !awayTeamId) {
       toast.error("İki takımı da seç.");
       return;
@@ -344,6 +355,7 @@ function MatchForm({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Prom
           league: String(form.get("league") ?? "").trim(),
           kickoff: kickoff.toISOString(),
           odds,
+          favorite: favoriteRaw === "home" || favoriteRaw === "away" ? favoriteRaw : null,
         },
       });
       toast.success("Maç eklendi.");
@@ -400,10 +412,19 @@ function MatchForm({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Prom
               <Label htmlFor="kickoff">Tarih ve saat</Label>
               <Input id="kickoff" name="kickoff" type="datetime-local" />
             </div>
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="favorite">Favori takım</Label>
+              <select id="favorite" name="favorite" className={selectClass} defaultValue="">
+                <option value="">Favori yok</option>
+                <option value="home">Ev sahibi</option>
+                <option value="away">Deplasman</option>
+              </select>
+            </div>
           </div>
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Puan çarpanları — boş bıraktığın seçenek sitede görünmez.
+              Puan çarpanları — boş bıraktığın seçenek sitede görünmez. Ekstra tahminleri maçı
+              ekledikten sonra aşağıdaki maç listesinden eklersin.
             </p>
             {MARKET_GROUPS.map((g) => (
               <fieldset key={g.id}>
@@ -448,6 +469,9 @@ function MatchRow({
 }) {
   const remove = useServerFn(deleteMatch);
   const settle = useServerFn(settleMatch);
+  const favorite = useServerFn(setFavorite);
+  const dropExtra = useServerFn(removeExtra);
+  const [winners, setWinners] = useState<Record<string, string>>({});
   const [homeScore, setHomeScore] = useState("");
   const [awayScore, setAwayScore] = useState("");
   const [busy, setBusy] = useState(false);
@@ -459,13 +483,22 @@ function MatchRow({
       toast.error("İki takımın da gol sayısını yaz.");
       return;
     }
+    if (match.extras.some((g) => !winners[g.id])) {
+      toast.error("Her ekstra tahmin için kazanan seçeneği seç.");
+      return;
+    }
     if (!window.confirm(`${title} sonucu ${homeScore} - ${awayScore} olarak kaydedilsin mi? Sonradan değiştirilemez.`)) {
       return;
     }
     setBusy(true);
     try {
       const res = await settle({
-        data: { id: match.id, homeScore: Number(homeScore), awayScore: Number(awayScore) },
+        data: {
+          id: match.id,
+          homeScore: Number(homeScore),
+          awayScore: Number(awayScore),
+          extraWinners: winners,
+        },
       });
       if (res.ok) toast.success("Sonuç girildi, tahminler hesaplandı.");
       else toast.error(res.error);
@@ -474,6 +507,28 @@ function MatchRow({
       toast.error("Sonuç girilemedi.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function onFavorite(value: string) {
+    try {
+      await favorite({ data: { id: match.id, favorite: value === "home" || value === "away" ? value : null } });
+      toast.success("Favori güncellendi.");
+      await onChange();
+    } catch {
+      toast.error("Favori kaydedilemedi.");
+    }
+  }
+
+  async function onRemoveExtra(extra: MarketGroup) {
+    if (!window.confirm(`"${extra.title}" ekstra tahmini kaldırılsın mı?`)) return;
+    try {
+      const res = await dropExtra({ data: { matchId: match.id, extraId: extra.id } });
+      if (res.ok) toast.success("Ekstra tahmin kaldırıldı.");
+      else toast.error(res.error);
+      await onChange();
+    } catch {
+      toast.error("Ekstra tahmin kaldırılamadı.");
     }
   }
 
@@ -530,6 +585,186 @@ function MatchRow({
       <Button variant="ghost" size="icon" aria-label={`${title} maçını sil`} onClick={onDelete}>
         <Trash2 />
       </Button>
+      {!finished && (
+        <div className="basis-full space-y-3 rounded-md bg-secondary/60 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Label htmlFor={`fav-${match.id}`} className="text-xs text-muted-foreground">
+              Favori takım
+            </Label>
+            <select
+              id={`fav-${match.id}`}
+              className={`${selectClass} w-auto min-w-40`}
+              value={match.favorite ?? ""}
+              onChange={(e) => onFavorite(e.target.value)}
+            >
+              <option value="">Favori yok</option>
+              <option value="home">{home?.name ?? "Ev sahibi"}</option>
+              <option value="away">{away?.name ?? "Deplasman"}</option>
+            </select>
+          </div>
+          {match.extras.length > 0 && (
+            <ul className="space-y-2">
+              {match.extras.map((g) => (
+                <li key={g.id} className="flex flex-wrap items-center gap-2 rounded-md bg-background/60 p-2">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <p className="font-semibold">{g.title}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {g.options
+                        .map((o) => `${o.label} ${match.odds[o.key] !== undefined ? `${match.odds[o.key]}x` : ""}`)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                  <select
+                    aria-label={`${g.title} kazanan seçenek`}
+                    className={`${selectClass} w-auto min-w-40`}
+                    value={winners[g.id] ?? ""}
+                    onChange={(e) => setWinners((prev) => ({ ...prev, [g.id]: e.target.value }))}
+                  >
+                    <option value="">Kazanan seçenek…</option>
+                    {g.options.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {o.label}
+                      </option>
+                    ))}
+                    <option value={EXTRA_NONE}>Hiçbiri kazanmadı</option>
+                  </select>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`${g.title} ekstra tahminini kaldır`}
+                    onClick={() => onRemoveExtra(g)}
+                  >
+                    <X />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <ExtraForm matchId={match.id} onChange={onChange} />
+        </div>
+      )}
     </li>
+  );
+}
+
+type ExtraRow = { label: string; odd: string };
+const emptyRows = (): ExtraRow[] => Array.from({ length: MIN_EXTRA_OPTIONS }, () => ({ label: "", odd: "" }));
+
+function ExtraForm({ matchId, onChange }: { matchId: string; onChange: () => Promise<void> }) {
+  const add = useServerFn(addExtra);
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [rows, setRows] = useState<ExtraRow[]>(emptyRows);
+  const [busy, setBusy] = useState(false);
+
+  function setRow(index: number, patch: Partial<ExtraRow>) {
+    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  }
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!title.trim()) {
+      toast.error("Ekstra tahminin başlığını yaz.");
+      return;
+    }
+    const options: { label: string; odd: number }[] = [];
+    for (const r of rows) {
+      const odd = parseOdd(r.odd);
+      if (!r.label.trim() || odd === null) {
+        toast.error("Her seçeneğe bir ad ve geçerli bir puan çarpanı yaz (örn. 1.85).");
+        return;
+      }
+      options.push({ label: r.label.trim(), odd });
+    }
+    setBusy(true);
+    try {
+      const res = await add({ data: { matchId, title: title.trim(), options } });
+      if (res.ok) {
+        toast.success("Ekstra tahmin eklendi.");
+        setTitle("");
+        setRows(emptyRows());
+        setOpen(false);
+      } else {
+        toast.error(res.error);
+      }
+      await onChange();
+    } catch {
+      toast.error("Ekstra tahmin eklenemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+        <Plus /> Ekstra tahmin ekle
+      </Button>
+    );
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-3 rounded-md border border-border bg-card p-3" noValidate>
+      <div className="space-y-2">
+        <Label htmlFor={`extra-title-${matchId}`}>Ekstra tahmin başlığı</Label>
+        <Input
+          id={`extra-title-${matchId}`}
+          maxLength={40}
+          placeholder="İlk golü kim atar?"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </div>
+      <div className="space-y-2">
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <Input
+              aria-label={`${i + 1}. seçenek adı`}
+              maxLength={24}
+              placeholder={`${i + 1}. seçenek`}
+              value={r.label}
+              onChange={(e) => setRow(i, { label: e.target.value })}
+            />
+            <Input
+              aria-label={`${i + 1}. seçenek puan çarpanı`}
+              inputMode="decimal"
+              placeholder="1.85"
+              className="w-24"
+              value={r.odd}
+              onChange={(e) => setRow(i, { odd: e.target.value })}
+            />
+            {rows.length > MIN_EXTRA_OPTIONS && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`${i + 1}. seçeneği çıkar`}
+                onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {rows.length < MAX_EXTRA_OPTIONS && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setRows((prev) => [...prev, { label: "", odd: "" }])}
+          >
+            <Plus /> Seçenek ekle
+          </Button>
+        )}
+        <Button type="submit" size="sm" disabled={busy}>
+          {busy ? "Ekleniyor…" : "Kaydet"}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+          Vazgeç
+        </Button>
+      </div>
+    </form>
   );
 }

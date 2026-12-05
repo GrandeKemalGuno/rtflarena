@@ -34,3 +34,26 @@ describe("maç sonucu", () => {
     expect(winningKeys(0, 4)).toEqual(["ms2", "u15", "u25", "u35", "kgy"]);
   });
 });
+
+describe("ekstra tahminler", () => {
+  it("sonuç girilirken yöneticinin seçtiği ekstra seçenek kazanan sayılır", async () => {
+    const { buildExtra, settleKeys, EXTRA_NONE } = await import("@/lib/markets");
+    const first = buildExtra([], "İlk golü kim atar?", ["Ev sahibi", "Deplasman"]);
+    const second = buildExtra([first], "Kırmızı kart", ["Var", "Yok"]);
+    expect(first.options.map((o) => o.key)).toEqual(["x1o1", "x1o2"]);
+    expect(second.id).toBe("x2");
+
+    const keys = settleKeys(2, 1, [first, second], { x1: "x1o2", x2: EXTRA_NONE });
+    expect(keys).toContain("ms1");
+    expect(keys).toContain("x1o2");
+    expect(keys).not.toContain("x1o1");
+    expect(keys?.some((k) => k.startsWith("x2"))).toBe(false);
+  });
+
+  it("kazananı seçilmemiş ya da başka gruba ait seçimle sonuç girilemez", async () => {
+    const { buildExtra, settleKeys } = await import("@/lib/markets");
+    const extra = buildExtra([], "İlk gol", ["Ev sahibi", "Deplasman"]);
+    expect(settleKeys(1, 0, [extra], {})).toBeNull();
+    expect(settleKeys(1, 0, [extra], { x1: "ms1" })).toBeNull();
+  });
+});

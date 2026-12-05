@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { X } from "lucide-react";
+import { Star, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -167,7 +167,7 @@ function HomePage() {
                         <p className="truncate font-semibold">
                           {teams.get(p.match.homeTeamId)?.name} – {teams.get(p.match.awayTeamId)?.name}
                         </p>
-                        <p className="text-muted-foreground">{optionLabel(p.key)}</p>
+                        <p className="text-muted-foreground">{optionLabel(p.key, p.match.extras)}</p>
                       </div>
                       <span className="font-bold text-accent">{formatOdd(p.odd)}x</span>
                       <button
@@ -250,7 +250,7 @@ function MatchCard({
   onPick: (key: string) => void;
 }) {
   const finished = match.homeScore !== null && match.awayScore !== null;
-  const groups = MARKET_GROUPS.filter((g) => g.options.some((o) => match.odds[o.key] !== undefined));
+  const groups = [...MARKET_GROUPS, ...match.extras].filter((g) => g.options.some((o) => match.odds[o.key] !== undefined));
   return (
     <article className="match-card overflow-hidden rounded-2xl border border-accent/25">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5 text-xs">
@@ -277,6 +277,7 @@ function MatchCard({
         <div className="flex min-w-0 flex-col items-center gap-2 text-center">
           <TeamLogo name={home?.name ?? "?"} logo={home?.logo} className="size-14 sm:size-16" />
           <span className="w-full truncate text-sm font-semibold sm:text-base">{home?.name}</span>
+          {match.favorite === "home" && <FavoriteBadge />}
         </div>
         <div className="flex flex-col items-center gap-2">
           {finished ? (
@@ -302,6 +303,7 @@ function MatchCard({
         <div className="flex min-w-0 flex-col items-center gap-2 text-center">
           <TeamLogo name={away?.name ?? "?"} logo={away?.logo} className="size-14 sm:size-16" />
           <span className="w-full truncate text-sm font-semibold sm:text-base">{away?.name}</span>
+          {match.favorite === "away" && <FavoriteBadge />}
         </div>
       </div>
 
@@ -312,7 +314,7 @@ function MatchCard({
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {g.title}
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {g.options.map((o) => {
                   const odd = match.odds[o.key];
                   const active = selected === o.key;
@@ -324,7 +326,7 @@ function MatchCard({
                       aria-pressed={active}
                       onClick={() => onPick(o.key)}
                       className={cn(
-                        "flex flex-1 flex-col items-center gap-0.5 rounded-xl border px-2 py-2 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                        "flex min-w-16 flex-1 flex-col items-center gap-0.5 rounded-xl border px-2 py-2 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50",
                         active
                           ? "border-accent bg-accent text-accent-foreground shadow-gold"
                           : "border-border/70 bg-secondary/70 hover:-translate-y-0.5 hover:border-accent",
@@ -345,6 +347,14 @@ function MatchCard({
         </div>
       )}
     </article>
+  );
+}
+
+function FavoriteBadge() {
+  return (
+    <span className="flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-accent-foreground">
+      <Star className="size-3 fill-current" /> Favori
+    </span>
   );
 }
 
