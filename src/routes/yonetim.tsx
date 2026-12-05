@@ -32,10 +32,10 @@ export const Route = createFileRoute("/yonetim")({
   loader: () => getAdminBoard(),
   head: () => ({
     meta: [
-      { title: "Yönetim — RTFL Bet" },
-      { name: "description", content: "RTFL Bet yönetim sayfası: takım, maç ve sonuç girişi." },
+      { title: "Yönetim — RTFL Arena" },
+      { name: "description", content: "RTFL Arena yönetim sayfası: takım, maç ve sonuç girişi." },
       { name: "robots", content: "noindex" },
-      { property: "og:title", content: "Yönetim — RTFL Bet" },
+      { property: "og:title", content: "Yönetim — RTFL Arena" },
       { property: "og:description", content: "Takım, maç ve sonuç girişi." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -55,7 +55,7 @@ function AdminPage() {
 
   return (
     <div className="min-h-screen pb-10">
-      <SiteHeader viewer={board.viewer} page="admin" />
+      <SiteHeader viewer={board.viewer} />
       <main className="mx-auto max-w-6xl space-y-8 px-4 py-6">
         <h1 className="text-2xl text-accent">Yönetim</h1>
         <div className="grid gap-6 lg:grid-cols-2">

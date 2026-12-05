@@ -18,5 +18,6 @@
 - [x] Davet kodu kalıyor (kullanıcı kararı)
 - [x] Yönetimde yönetici girişleri listesi; yönetici kodu değiştirildi
 - [x] Siteye girince kapatılabilir beyaz uyarı penceresi; üst görsel kısaltıldı
+- [x] Site adı RTFL Arena; üst menü (Maçlar / Tahminlerim / Puan Durumu / Yönetim), ayrı Tahminlerim ve Puan Durumu sayfaları
 - [ ] Maça az kala uygulama içi bildirim — kaç dakika kala olacağı sorulacak
 - [ ] Maç listesinde lig / saat / tahmin türü filtresi

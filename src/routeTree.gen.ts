@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as GirisRouteImport } from './routes/giris'
+import { Route as PuanDurumuRouteImport } from './routes/puan-durumu'
+import { Route as TahminlerimRouteImport } from './routes/tahminlerim'
 import { Route as YonetimRouteImport } from './routes/yonetim'
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +25,16 @@ const GirisRoute = GirisRouteImport.update({
   path: '/giris',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PuanDurumuRoute = PuanDurumuRouteImport.update({
+  id: '/puan-durumu',
+  path: '/puan-durumu',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TahminlerimRoute = TahminlerimRouteImport.update({
+  id: '/tahminlerim',
+  path: '/tahminlerim',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const YonetimRoute = YonetimRouteImport.update({
   id: '/yonetim',
   path: '/yonetim',
@@ -32,30 +44,38 @@ const YonetimRoute = YonetimRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/giris': typeof GirisRoute
+  '/puan-durumu': typeof PuanDurumuRoute
+  '/tahminlerim': typeof TahminlerimRoute
   '/yonetim': typeof YonetimRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/giris': typeof GirisRoute
+  '/puan-durumu': typeof PuanDurumuRoute
+  '/tahminlerim': typeof TahminlerimRoute
   '/yonetim': typeof YonetimRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/giris': typeof GirisRoute
+  '/puan-durumu': typeof PuanDurumuRoute
+  '/tahminlerim': typeof TahminlerimRoute
   '/yonetim': typeof YonetimRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/giris' | '/yonetim'
+  fullPaths: '/' | '/giris' | '/puan-durumu' | '/tahminlerim' | '/yonetim'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/giris' | '/yonetim'
-  id: '__root__' | '/' | '/giris' | '/yonetim'
+  to: '/' | '/giris' | '/puan-durumu' | '/tahminlerim' | '/yonetim'
+  id: '__root__' | '/' | '/giris' | '/puan-durumu' | '/tahminlerim' | '/yonetim'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   GirisRoute: typeof GirisRoute
+  PuanDurumuRoute: typeof PuanDurumuRoute
+  TahminlerimRoute: typeof TahminlerimRoute
   YonetimRoute: typeof YonetimRoute
 }
 
@@ -75,6 +95,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GirisRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/puan-durumu': {
+      id: '/puan-durumu'
+      path: '/puan-durumu'
+      fullPath: '/puan-durumu'
+      preLoaderRoute: typeof PuanDurumuRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tahminlerim': {
+      id: '/tahminlerim'
+      path: '/tahminlerim'
+      fullPath: '/tahminlerim'
+      preLoaderRoute: typeof TahminlerimRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/yonetim': {
       id: '/yonetim'
       path: '/yonetim'
@@ -88,6 +122,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   GirisRoute: GirisRoute,
+  PuanDurumuRoute: PuanDurumuRoute,
+  TahminlerimRoute: TahminlerimRoute,
   YonetimRoute: YonetimRoute,
 }
 export const routeTree = rootRouteImport

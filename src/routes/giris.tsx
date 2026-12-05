@@ -16,10 +16,10 @@ export const Route = createFileRoute("/giris")({
   },
   head: () => ({
     meta: [
-      { title: "Giriş — RTFL Bet" },
-      { name: "description", content: "RTFL Bet: RTFL oyuncuları için ücretsiz tahmin simülasyonu. Gerçek para yok." },
-      { property: "og:title", content: "Giriş — RTFL Bet" },
-      { property: "og:description", content: "RTFL Bet: RTFL oyuncuları için ücretsiz tahmin simülasyonu. Gerçek para yok." },
+      { title: "Giriş — RTFL Arena" },
+      { name: "description", content: "RTFL Arena: RTFL oyuncuları için ücretsiz tahmin simülasyonu. Gerçek para yok." },
+      { property: "og:title", content: "Giriş — RTFL Arena" },
+      { property: "og:description", content: "RTFL Arena: RTFL oyuncuları için ücretsiz tahmin simülasyonu. Gerçek para yok." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -108,7 +108,7 @@ function LoginPage() {
         <div className="kilim-border" />
         <form onSubmit={onSubmit} method="post" className="space-y-5 p-6" noValidate>
           <div className="text-center">
-            <h1 className="text-3xl text-accent">RTFL BET</h1>
+            <h1 className="text-3xl text-accent">RTFL ARENA</h1>
             <p className="mt-2 text-sm font-semibold uppercase tracking-wide text-foreground">
               Arkadaşlar arasındadır
             </p>

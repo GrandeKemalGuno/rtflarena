@@ -1,10 +1,9 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { CouponCard } from "@/components/coupon-card";
 import { SiteHeader } from "@/components/site-header";
 import { TeamLogo } from "@/components/team-logo";
 import { Button } from "@/components/ui/button";
@@ -13,8 +12,6 @@ import { Label } from "@/components/ui/label";
 import {
   getBoard,
   placeCoupon,
-  type Board,
-  type CouponDTO,
   type MatchDTO,
   type TeamDTO,
 } from "@/lib/bet.functions";
@@ -26,9 +23,9 @@ export const Route = createFileRoute("/")({
   loader: () => getBoard(),
   head: () => ({
     meta: [
-      { title: "RTFL Bet — Maç Tahminleri" },
-      { name: "description", content: "RTFL Bet: RTFL oyuncuları için ücretsiz, puanla oynanan maç tahmin simülasyonu." },
-      { property: "og:title", content: "RTFL Bet — Maç Tahminleri" },
+      { title: "RTFL Arena — Maç Tahminleri" },
+      { name: "description", content: "RTFL Arena: RTFL oyuncuları için ücretsiz, puanla oynanan maç tahmin simülasyonu." },
+      { property: "og:title", content: "RTFL Arena — Maç Tahminleri" },
       { property: "og:description", content: "RTFL oyuncuları için ücretsiz, puanla oynanan maç tahmin simülasyonu." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -110,7 +107,7 @@ function HomePage() {
 
   return (
     <div className="min-h-screen pb-24 lg:pb-10">
-      <SiteHeader viewer={board.viewer} page="home" />
+      <SiteHeader viewer={board.viewer} showBanner />
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[1fr_340px]">
         <section aria-labelledby="matches-title" className="space-y-4">
           <div className="flex items-center gap-3">
@@ -212,8 +209,13 @@ function HomePage() {
             </div>
           </section>
 
-          <CouponList coupons={board.coupons} />
-          <Leaderboard board={board} />
+          <p className="text-center text-sm text-muted-foreground">
+            Gönderdiğin tahminler{" "}
+            <Link to="/tahminlerim" className="font-semibold text-accent underline-offset-4 hover:underline">
+              Tahminlerim
+            </Link>{" "}
+            sayfasında.
+          </p>
         </aside>
       </main>
 
@@ -354,54 +356,5 @@ function TimeBox({ value, unit }: { value: number; unit: string }) {
       </span>
       <span className="mt-0.5 text-[10px] leading-none text-muted-foreground">{unit}</span>
     </span>
-  );
-}
-
-function CouponList({ coupons }: { coupons: CouponDTO[] }) {
-  return (
-    <section aria-labelledby="coupons-title" className="rounded-lg border border-border bg-card p-4">
-      <h2 id="coupons-title" className="text-xl text-accent">
-        Tahminlerim
-      </h2>
-      {coupons.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">Henüz tahmin göndermedin.</p>
-      ) : (
-        <ul className="mt-3 space-y-3">
-          {coupons.map((c) => (
-            <CouponCard key={c.id} coupon={c} />
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function Leaderboard({ board }: { board: Board }) {
-  return (
-    <section aria-labelledby="leaders-title" className="rounded-lg border border-border bg-card p-4">
-      <h2 id="leaders-title" className="text-xl text-accent">
-        Puan Durumu
-      </h2>
-      {board.leaderboard.length === 0 && (
-        <p className="mt-2 text-sm text-muted-foreground">Henüz kayıt olan yok.</p>
-      )}
-      <ol className="mt-3 space-y-1 text-sm">
-        {board.leaderboard.map((p, i) => (
-          <li
-            key={p.id}
-            className={cn(
-              "flex items-center justify-between rounded px-2 py-1.5",
-              p.id === board.viewer.id && "bg-secondary font-semibold",
-            )}
-          >
-            <span className="min-w-0 truncate">
-              <span className="mr-2 text-muted-foreground">{i + 1}.</span>
-              {p.name}
-            </span>
-            <span className="shrink-0 text-accent">{formatPoints(p.balance)}</span>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
