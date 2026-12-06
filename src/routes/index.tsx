@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Star, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader } from "@/components/site-header";
@@ -17,6 +17,15 @@ import {
 } from "@/lib/bet.functions";
 import { countdownParts, formatKickoff, formatOdd, formatPoints } from "@/lib/format";
 import { MARKET_GROUPS, optionLabel, potentialWin, totalOdds } from "@/lib/markets";
+import {
+  dueReminders,
+  EXTRA_MARKET,
+  filterMatches,
+  leagueOptions,
+  NO_FILTERS,
+  type MatchFilters,
+  type WhenFilter,
+} from "@/lib/match-filters";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -35,6 +44,10 @@ export const Route = createFileRoute("/")({
 });
 
 type Slip = Record<string, string>;
+
+const NOTIFIED_KEY = "rtfl-match-reminders";
+const filterSelectClass =
+  "h-9 w-full rounded-md border border-border bg-secondary px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
 function isOpen(match: MatchDTO, now: number): boolean {
   return match.homeScore === null && new Date(match.kickoff).getTime() > now;
@@ -58,6 +71,41 @@ function HomePage() {
   }, []);
 
   const teams = useMemo(() => new Map(board.teams.map((t) => [t.id, t])), [board.teams]);
+  const [filters, setFilters] = useState<MatchFilters>(NO_FILTERS);
+  const leagues = useMemo(() => leagueOptions(board.matches), [board.matches]);
+  const visible = filterMatches(board.matches, filters, now);
+  const filtered = filters.league !== "" || filters.when !== "all" || filters.market !== "";
+  const hasExtras = board.matches.some((m) => m.extras.length > 0);
+
+  // Maç başlamak üzereyken bir kez bildirim gösterir; aynı ziyarette tekrar etmez.
+  const notified = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!ticking) return;
+    if (!notified.current) {
+      let saved: unknown = [];
+      try {
+        saved = JSON.parse(window.sessionStorage.getItem(NOTIFIED_KEY) ?? "[]");
+      } catch {
+        saved = [];
+      }
+      notified.current = new Set(Array.isArray(saved) ? saved.filter((x) => typeof x === "string") : []);
+    }
+    const due = dueReminders(board.matches, now, notified.current);
+    if (due.length === 0) return;
+    for (const m of due) {
+      notified.current.add(m.id);
+      const minutes = Math.max(1, Math.ceil((new Date(m.kickoff).getTime() - now) / 60_000));
+      toast.info(`${teams.get(m.homeTeamId)?.name ?? "?"} – ${teams.get(m.awayTeamId)?.name ?? "?"} başlamak üzere`, {
+        description: `Maçın başlamasına ${minutes} dakika kaldı. Tahminini göndermeyi unutma!`,
+        duration: 15_000,
+      });
+    }
+    try {
+      window.sessionStorage.setItem(NOTIFIED_KEY, JSON.stringify([...notified.current]));
+    } catch {
+      // Depolama kapalıysa bildirim yalnızca bu sayfa açıkken tekrar etmez.
+    }
+  }, [now, ticking, board.matches, teams]);
 
   const picks = board.matches.flatMap((m) => {
     const key = slip[m.id];
@@ -117,16 +165,68 @@ function HomePage() {
             <span className="h-px flex-1 bg-gradient-to-r from-accent/60 to-transparent" />
             {board.matches.length > 0 && (
               <span className="rounded-full border border-accent/40 px-2.5 py-0.5 text-xs font-semibold text-accent">
-                {board.matches.length} maç
+                {filtered ? `${visible.length} / ${board.matches.length}` : board.matches.length} maç
               </span>
             )}
           </div>
+          {board.matches.length > 0 && (
+            <div className="grid gap-3 rounded-xl border border-border/70 bg-card/70 p-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="f-league" className="text-xs text-muted-foreground">Lig</Label>
+                <select
+                  id="f-league"
+                  className={filterSelectClass}
+                  value={filters.league}
+                  onChange={(e) => setFilters((f) => ({ ...f, league: e.target.value }))}
+                >
+                  <option value="">Tüm ligler</option>
+                  {leagues.map((l) => (
+                    <option key={l} value={l}>{l}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="f-when" className="text-xs text-muted-foreground">Başlama saati</Label>
+                <select
+                  id="f-when"
+                  className={filterSelectClass}
+                  value={filters.when}
+                  onChange={(e) => setFilters((f) => ({ ...f, when: e.target.value as WhenFilter }))}
+                >
+                  <option value="all">Hepsi</option>
+                  <option value="today">Bugün</option>
+                  <option value="tomorrow">Yarın</option>
+                  <option value="week">Önümüzdeki 7 gün</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="f-market" className="text-xs text-muted-foreground">Tahmin türü</Label>
+                <select
+                  id="f-market"
+                  className={filterSelectClass}
+                  value={filters.market}
+                  onChange={(e) => setFilters((f) => ({ ...f, market: e.target.value }))}
+                >
+                  <option value="">Tüm türler</option>
+                  {MARKET_GROUPS.map((g) => (
+                    <option key={g.id} value={g.id}>{g.title}</option>
+                  ))}
+                  {hasExtras && <option value={EXTRA_MARKET}>Ekstra tahmin</option>}
+                </select>
+              </div>
+            </div>
+          )}
           {board.matches.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground">
               Fikstür açıklanmadı
             </p>
+          ) : visible.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground">
+              <p>Bu filtrelere uyan maç yok.</p>
+              <Button variant="link" onClick={() => setFilters(NO_FILTERS)}>Filtreleri temizle</Button>
+            </div>
           ) : (
-            board.matches.map((m) => (
+            visible.map((m) => (
               <MatchCard
                 key={m.id}
                 match={m}

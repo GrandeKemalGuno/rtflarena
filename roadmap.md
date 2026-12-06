@@ -19,7 +19,7 @@
 - [x] Yönetimde yönetici girişleri listesi; yönetici kodu değiştirildi
 - [x] Siteye girince kapatılabilir beyaz uyarı penceresi; üst görsel kısaltıldı
 - [x] Site adı RTFL Arena; üst menü (Maçlar / Tahminlerim / Puan Durumu / Yönetim), ayrı Tahminlerim ve Puan Durumu sayfaları
-- [ ] Yönetimde maçın favori takımını seçme (kartta "Favori" rozeti)
-- [ ] Yönetimde maça ekstra tahmin ekleme (başlık + seçenekler + çarpan), sonuç girerken kazananı seçme
-- [ ] Maça az kala uygulama içi bildirim — kaç dakika kala olacağı sorulacak
-- [ ] Maç listesinde lig / saat / tahmin türü filtresi
+- [x] Yönetimde maçın favori takımını seçme (kartta "Favori" rozeti)
+- [x] Yönetimde maça ekstra tahmin ekleme (başlık + seçenekler + çarpan), sonuç girerken kazananı seçme
+- [x] Maça az kala uygulama içi bildirim (15 dakika kala)
+- [x] Maç listesinde lig / saat / tahmin türü filtresi
