@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dueReminders, filterMatches, leagueOptions, NO_FILTERS, EXTRA_MARKET } from "@/lib/match-filters";
+import { dueReminders, reminderKey, filterMatches, leagueOptions, NO_FILTERS, EXTRA_MARKET } from "@/lib/match-filters";
 
 const now = new Date("2026-12-06T12:00:00.000Z").getTime(); // İstanbul 15:00
 const match = (id: string, league: string, kickoff: string, odds: Record<string, number>, extra = false) => ({
@@ -51,7 +51,14 @@ describe("maç bildirimi", () => {
   });
 
   it("aynı maç için ikinci kez çıkmaz, maç başlayınca da çıkmaz", () => {
-    expect(ids(dueReminders(list, at("2026-12-06T16:50:00.000Z"), new Set(["a"])))).toEqual([]);
+    expect(ids(dueReminders(list, at("2026-12-06T16:50:00.000Z"), new Set([reminderKey(list[0]!)])))).toEqual([]);
     expect(ids(dueReminders(list, at(kickoff), new Set()))).toEqual([]);
+  });
+
+  it("maç saati ileri alınırsa yeni saat için yeniden çıkar", () => {
+    const seen = new Set([reminderKey(list[0]!)]);
+    const moved = [match("a", "", "2026-12-06T17:30:00.000Z", {})];
+    expect(ids(dueReminders(moved, at("2026-12-06T16:50:00.000Z"), seen))).toEqual([]);
+    expect(ids(dueReminders(moved, at("2026-12-06T17:20:00.000Z"), seen))).toEqual(["a"]);
   });
 });

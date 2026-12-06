@@ -598,6 +598,43 @@ export const settleMatch = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+// Maç saatini değiştirir (erteleme). Sonucu girilmiş maçta değişmez.
+export const setKickoff = createServerFn({ method: "POST" })
+  .inputValidator((data) => z.object({ id: z.string().uuid(), kickoff: z.string().datetime() }).parse(data))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const updated = await db
+      .from("matches")
+      .update({ kickoff: data.kickoff })
+      .eq("id", data.id)
+      .is("home_score", null)
+      .select("id");
+    if (updated.error) throw new Error(updated.error.message);
+    if (updated.data.length === 0) {
+      return { ok: false as const, error: "Sonucu girilmiş maçın saati değiştirilemez." };
+    }
+    return { ok: true as const };
+  });
+
+export const MAX_POINT_GRANT = 1_000_000;
+
+// Yönetici bir üyeye puan ekler; bakiye yalnızca SQL fonksiyonunda değişir.
+export const addPoints = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z.object({ id: z.string().uuid(), amount: z.number().int().min(1).max(MAX_POINT_GRANT) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const { data: balance, error } = await db.rpc("add_points", { p_player: data.id, p_amount: data.amount });
+    if (error) {
+      if (error.message.includes("NO_PLAYER")) return { ok: false as const, error: "Üye bulunamadı." };
+      throw new Error(error.message);
+    }
+    return { ok: true as const, balance: Number(balance) };
+  });
+
 export const setFavorite = createServerFn({ method: "POST" })
   .inputValidator((data) =>
     z.object({ id: z.string().uuid(), favorite: z.enum(["home", "away"]).nullable() }).parse(data),

@@ -240,6 +240,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_points: {
+        Args: { p_amount: number; p_player: string }
+        Returns: number
+      }
       evaluate_coupon: { Args: { p_coupon: string }; Returns: undefined }
       place_coupon: {
         Args: { p_picks: Json; p_player: string; p_stake: number }

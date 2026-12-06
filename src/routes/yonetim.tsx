@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import {
   addExtra,
   addMatch,
+  addPoints,
   addTeam,
   deleteMatch,
   deleteMember,
@@ -20,6 +21,7 @@ import {
   getAdminBoard,
   removeExtra,
   setFavorite,
+  setKickoff,
   settleMatch,
   type AdminCouponDTO,
   type AdminLoginDTO,
@@ -27,7 +29,7 @@ import {
   type MemberDTO,
   type TeamDTO,
 } from "@/lib/bet.functions";
-import { formatKickoff, formatPoints } from "@/lib/format";
+import { formatKickoff, formatPoints, shiftKickoff, toLocalInput } from "@/lib/format";
 import { fileToLogoDataUrl } from "@/lib/logo";
 import {
   EXTRA_NONE,
@@ -127,6 +129,31 @@ function AdminLoginsPanel({ logins }: { logins: AdminLoginDTO[] }) {
 
 function MembersPanel({ members, onChange }: { members: MemberDTO[]; onChange: () => Promise<void> }) {
   const remove = useServerFn(deleteMember);
+  const grant = useServerFn(addPoints);
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function onGrant(member: MemberDTO) {
+    const raw = (amounts[member.id] ?? "").trim();
+    const amount = /^\d{1,7}$/.test(raw) ? Number(raw) : 0;
+    if (amount < 1 || amount > 1_000_000) {
+      toast.error("Eklenecek puanı tam sayı olarak yaz (1 – 1.000.000).");
+      return;
+    }
+    setBusyId(member.id);
+    try {
+      const res = await grant({ data: { id: member.id, amount } });
+      if (res.ok) {
+        toast.success(`${member.name} üyesine ${formatPoints(amount)} puan eklendi. Yeni puanı: ${formatPoints(res.balance)}`);
+        setAmounts((prev) => ({ ...prev, [member.id]: "" }));
+      } else toast.error(res.error);
+      await onChange();
+    } catch {
+      toast.error("Puan eklenemedi.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function onDelete(member: MemberDTO) {
     if (!window.confirm(`${member.name} kaydı, puanı ve tahminleriyle birlikte silinsin mi?`)) return;
@@ -150,12 +177,31 @@ function MembersPanel({ members, onChange }: { members: MemberDTO[]; onChange: (
       ) : (
         <ul className="mt-3 divide-y divide-border text-sm">
           {members.map((m) => (
-            <li key={m.id} className="flex items-center gap-3 py-2">
-              <div className="min-w-0 flex-1">
+            <li key={m.id} className="flex flex-wrap items-center gap-3 py-2">
+              <div className="min-w-0 flex-1 basis-40">
                 <p className="truncate font-semibold">{m.name}</p>
                 <p className="text-xs text-muted-foreground">Kayıt: {formatKickoff(m.createdAt)}</p>
               </div>
               <span className="shrink-0 font-semibold text-accent">{formatPoints(m.balance)} puan</span>
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void onGrant(m);
+                }}
+              >
+                <Input
+                  aria-label={`${m.name} üyesine eklenecek puan`}
+                  inputMode="numeric"
+                  placeholder="Puan"
+                  className="w-24"
+                  value={amounts[m.id] ?? ""}
+                  onChange={(e) => setAmounts((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                />
+                <Button type="submit" size="sm" variant="secondary" disabled={busyId === m.id}>
+                  <Plus /> Puan ekle
+                </Button>
+              </form>
               <Button
                 variant="ghost"
                 size="icon"
@@ -471,6 +517,8 @@ function MatchRow({
   const settle = useServerFn(settleMatch);
   const favorite = useServerFn(setFavorite);
   const dropExtra = useServerFn(removeExtra);
+  const reschedule = useServerFn(setKickoff);
+  const [newTime, setNewTime] = useState("");
   const [winners, setWinners] = useState<Record<string, string>>({});
   const [homeScore, setHomeScore] = useState("");
   const [awayScore, setAwayScore] = useState("");
@@ -508,6 +556,28 @@ function MatchRow({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function onKickoff(iso: string) {
+    try {
+      const res = await reschedule({ data: { id: match.id, kickoff: iso } });
+      if (res.ok) {
+        toast.success(`Maç saati ${formatKickoff(iso)} olarak güncellendi.`);
+        setNewTime("");
+      } else toast.error(res.error);
+      await onChange();
+    } catch {
+      toast.error("Maç saati değiştirilemedi.");
+    }
+  }
+
+  function onExactTime() {
+    const d = new Date(newTime);
+    if (!newTime || Number.isNaN(d.getTime())) {
+      toast.error("Yeni tarih ve saati seç.");
+      return;
+    }
+    void onKickoff(d.toISOString());
   }
 
   async function onFavorite(value: string) {
@@ -587,6 +657,33 @@ function MatchRow({
       </Button>
       {!finished && (
         <div className="basis-full space-y-3 rounded-md bg-secondary/60 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">Maçı ileri al</span>
+            {[
+              [15, "+15 dk"],
+              [30, "+30 dk"],
+              [60, "+1 saat"],
+            ].map(([minutes, text]) => (
+              <Button
+                key={minutes}
+                size="sm"
+                variant="secondary"
+                onClick={() => onKickoff(shiftKickoff(match.kickoff, Number(minutes)))}
+              >
+                {text}
+              </Button>
+            ))}
+            <Input
+              type="datetime-local"
+              aria-label={`${title} yeni tarih ve saat`}
+              className="w-auto"
+              value={newTime || toLocalInput(match.kickoff)}
+              onChange={(e) => setNewTime(e.target.value)}
+            />
+            <Button size="sm" disabled={!newTime} onClick={onExactTime}>
+              Saati kaydet
+            </Button>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <Label htmlFor={`fav-${match.id}`} className="text-xs text-muted-foreground">
               Favori takım

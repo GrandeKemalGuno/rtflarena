@@ -51,6 +51,11 @@ export function filterMatches<T extends FilterableMatch>(matches: T[], f: MatchF
   });
 }
 
+/** Bildirimin anahtarı: maç saati değişirse yeni saat için bildirim yeniden çıkar. */
+export function reminderKey(m: { id: string; kickoff: string }): string {
+  return `${m.id}@${m.kickoff}`;
+}
+
 /** Başlamasına `minutes` dakika ya da daha az kalmış, henüz başlamamış ve bildirimi çıkmamış maçlar. */
 export function dueReminders<T extends FilterableMatch>(
   matches: T[],
@@ -60,6 +65,6 @@ export function dueReminders<T extends FilterableMatch>(
 ): T[] {
   return matches.filter((m) => {
     const left = new Date(m.kickoff).getTime() - now;
-    return m.homeScore === null && left > 0 && left <= minutes * 60_000 && !notified.has(m.id);
+    return m.homeScore === null && left > 0 && left <= minutes * 60_000 && !notified.has(reminderKey(m));
   });
 }

@@ -23,6 +23,7 @@ import {
   filterMatches,
   leagueOptions,
   NO_FILTERS,
+  reminderKey,
   type MatchFilters,
   type WhenFilter,
 } from "@/lib/match-filters";
@@ -93,7 +94,7 @@ function HomePage() {
     const due = dueReminders(board.matches, now, notified.current);
     if (due.length === 0) return;
     for (const m of due) {
-      notified.current.add(m.id);
+      notified.current.add(reminderKey(m));
       const minutes = Math.max(1, Math.ceil((new Date(m.kickoff).getTime() - now) / 60_000));
       toast.info(`${teams.get(m.homeTeamId)?.name ?? "?"} – ${teams.get(m.awayTeamId)?.name ?? "?"} başlamak üzere`, {
         description: `Maçın başlamasına ${minutes} dakika kaldı. Tahminini göndermeyi unutma!`,
