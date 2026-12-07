@@ -15,6 +15,7 @@ import {
   addMatch,
   addPoints,
   addTeam,
+  cancelMatch,
   deleteMatch,
   deleteMember,
   deleteTeam,
@@ -518,13 +519,35 @@ function MatchRow({
   const favorite = useServerFn(setFavorite);
   const dropExtra = useServerFn(removeExtra);
   const reschedule = useServerFn(setKickoff);
+  const cancel = useServerFn(cancelMatch);
   const [newTime, setNewTime] = useState("");
   const [winners, setWinners] = useState<Record<string, string>>({});
   const [homeScore, setHomeScore] = useState("");
   const [awayScore, setAwayScore] = useState("");
   const [busy, setBusy] = useState(false);
-  const finished = match.homeScore !== null && match.awayScore !== null;
+  const finished = match.cancelled || (match.homeScore !== null && match.awayScore !== null);
   const title = `${home?.name ?? "?"} – ${away?.name ?? "?"}`;
+
+  async function onCancel() {
+    if (
+      !window.confirm(
+        `${title} maçı FFT ile iptal edilsin mi? Bu maça gönderilen tahminler iptal sayılır, puanlar geri döner. Sonradan değiştirilemez.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await cancel({ data: { id: match.id } });
+      if (res.ok) toast.success("Maç iptal edildi, puanlar geri verildi.");
+      else toast.error(res.error);
+      await onChange();
+    } catch {
+      toast.error("Maç iptal edilemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function onSettle() {
     if (!/^\d{1,2}$/.test(homeScore) || !/^\d{1,2}$/.test(awayScore)) {
@@ -626,7 +649,11 @@ function MatchRow({
           </p>
         </div>
       </div>
-      {finished ? (
+      {match.cancelled ? (
+        <span className="rounded-md border border-destructive/50 bg-destructive/15 px-2.5 py-1 text-sm font-bold text-destructive">
+          FFT · Maç iptal edildi
+        </span>
+      ) : finished ? (
         <span className="font-display text-lg text-accent">
           {match.homeScore} - {match.awayScore}
         </span>
@@ -649,6 +676,15 @@ function MatchRow({
           />
           <Button size="sm" disabled={busy} onClick={onSettle}>
             Sonucu gir
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={busy}
+            aria-label={`${title} maçını FFT ile iptal et`}
+            onClick={onCancel}
+          >
+            FFT
           </Button>
         </div>
       )}

@@ -57,6 +57,13 @@
       "when": 1796655774011,
       "tag": "0007_archived_matches",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796656105016,
+      "tag": "0008_cancel_match_fft",
+      "breakpoints": true
     }
   ]
 }

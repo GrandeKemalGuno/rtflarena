@@ -18,6 +18,7 @@ type FilterableMatch = {
   odds: Odds;
   extras: MarketGroup[];
   homeScore: number | null;
+  cancelled?: boolean;
 };
 
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" });
@@ -65,6 +66,6 @@ export function dueReminders<T extends FilterableMatch>(
 ): T[] {
   return matches.filter((m) => {
     const left = new Date(m.kickoff).getTime() - now;
-    return m.homeScore === null && left > 0 && left <= minutes * 60_000 && !notified.has(reminderKey(m));
+    return m.homeScore === null && !m.cancelled && left > 0 && left <= minutes * 60_000 && !notified.has(reminderKey(m));
   });
 }

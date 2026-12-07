@@ -56,7 +56,7 @@ function ArchivePage() {
                     <TeamLogo name={m.homeName} logo={m.homeLogo} />
                   </div>
                   <span className="rounded-md border border-border bg-secondary px-3 py-1 font-display text-lg">
-                    {m.homeScore !== null && m.awayScore !== null ? `${m.homeScore} - ${m.awayScore}` : "–"}
+                    {m.cancelled ? "FFT" : m.homeScore !== null && m.awayScore !== null ? `${m.homeScore} - ${m.awayScore}` : "–"}
                   </span>
                   <div className="flex min-w-0 items-center gap-2">
                     <TeamLogo name={m.awayName} logo={m.awayLogo} />
@@ -64,7 +64,7 @@ function ArchivePage() {
                   </div>
                 </div>
                 <p className="mt-3 text-xs text-muted-foreground">
-                  {m.homeScore === null ? "Sonuç girilmeden kaldırıldı" : "Sonuçlandı"} · Kaldırılma:{" "}
+                  {m.cancelled ? "Maç iptal edildi" : m.homeScore === null ? "Sonuç girilmeden kaldırıldı" : "Sonuçlandı"} · Kaldırılma:{" "}
                   {formatKickoff(m.deletedAt)}
                 </p>
               </li>

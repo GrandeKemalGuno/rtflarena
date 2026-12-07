@@ -34,6 +34,8 @@ export type MatchDTO = {
   extras: MarketGroup[];
   homeScore: number | null;
   awayScore: number | null;
+  /** FFT: maç iptal edildi, tahminler iade edildi. */
+  cancelled: boolean;
 };
 export type CouponStatus = "pending" | "won" | "lost" | "void";
 export type CouponDTO = {
@@ -66,6 +68,7 @@ export type ArchivedMatchDTO = {
   kickoff: string;
   homeScore: number | null;
   awayScore: number | null;
+  cancelled: boolean;
   deletedAt: string;
 };
 export type Board = {
@@ -196,7 +199,7 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
     db.from("teams").select("id, name, logo").order("name"),
     db
       .from("matches")
-      .select("id, home_team_id, away_team_id, league, kickoff, odds, favorite, extras, home_score, away_score")
+      .select("id, home_team_id, away_team_id, league, kickoff, odds, favorite, extras, home_score, away_score, cancelled")
       .order("kickoff"),
     db
       .from("coupons")
@@ -230,6 +233,7 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
         extras,
         homeScore: m.home_score,
         awayScore: m.away_score,
+        cancelled: m.cancelled,
       };
     }),
     coupons: (couponsRes.data ?? []).map(toCoupon),
@@ -411,7 +415,7 @@ export const getArchive = createServerFn({ method: "GET" }).handler(async () => 
   const [archive, teams] = await Promise.all([
     db
       .from("archived_matches")
-      .select("id, home_team_id, away_team_id, home_name, away_name, league, kickoff, home_score, away_score, deleted_at")
+      .select("id, home_team_id, away_team_id, home_name, away_name, league, kickoff, home_score, away_score, cancelled, deleted_at")
       .order("deleted_at", { ascending: false })
       .limit(200),
     db.from("teams").select("id, logo"),
@@ -432,6 +436,7 @@ export const getArchive = createServerFn({ method: "GET" }).handler(async () => 
         kickoff: m.kickoff,
         homeScore: m.home_score,
         awayScore: m.away_score,
+        cancelled: m.cancelled,
         deletedAt: m.deleted_at,
       }),
     ),
@@ -644,6 +649,22 @@ export const settleMatch = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+// FFT: maç iptal edilir. Bekleyen tahminler iptal sayılır ve puanlar SQL fonksiyonunda iade edilir.
+export const cancelMatch = createServerFn({ method: "POST" })
+  .inputValidator((data) => z.object({ id: z.string().uuid() }).parse(data))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const { error } = await db.rpc("cancel_match", { p_match: data.id });
+    if (error) {
+      if (error.message.includes("ALREADY_SETTLED")) {
+        return { ok: false as const, error: "Bu maçın sonucu girilmiş ya da maç zaten iptal edilmiş." };
+      }
+      throw new Error(error.message);
+    }
+    return { ok: true as const };
+  });
+
 // Maç saatini değiştirir (erteleme). Sonucu girilmiş maçta değişmez.
 export const setKickoff = createServerFn({ method: "POST" })
   .inputValidator((data) => z.object({ id: z.string().uuid(), kickoff: z.string().datetime() }).parse(data))
@@ -655,6 +676,7 @@ export const setKickoff = createServerFn({ method: "POST" })
       .update({ kickoff: data.kickoff })
       .eq("id", data.id)
       .is("home_score", null)
+      .eq("cancelled", false)
       .select("id");
     if (updated.error) throw new Error(updated.error.message);
     if (updated.data.length === 0) {

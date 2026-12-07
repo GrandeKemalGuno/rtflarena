@@ -61,4 +61,9 @@ describe("maç bildirimi", () => {
     expect(ids(dueReminders(moved, at("2026-12-06T16:50:00.000Z"), seen))).toEqual([]);
     expect(ids(dueReminders(moved, at("2026-12-06T17:20:00.000Z"), seen))).toEqual(["a"]);
   });
+
+  it("FFT ile iptal edilen maç için bildirim çıkmaz", () => {
+    const cancelled = [{ ...match("a", "", kickoff, {}), cancelled: true }];
+    expect(ids(dueReminders(cancelled, at("2026-12-06T16:50:00.000Z"), new Set()))).toEqual([]);
+  });
 });

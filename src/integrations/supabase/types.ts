@@ -38,6 +38,7 @@ export type Database = {
           away_name: string
           away_score: number | null
           away_team_id: string | null
+          cancelled: boolean
           deleted_at: string
           home_name: string
           home_score: number | null
@@ -51,6 +52,7 @@ export type Database = {
           away_name: string
           away_score?: number | null
           away_team_id?: string | null
+          cancelled?: boolean
           deleted_at?: string
           home_name: string
           home_score?: number | null
@@ -63,6 +65,7 @@ export type Database = {
           away_name?: string
           away_score?: number | null
           away_team_id?: string | null
+          cancelled?: boolean
           deleted_at?: string
           home_name?: string
           home_score?: number | null
@@ -168,6 +171,7 @@ export type Database = {
         Row: {
           away_score: number | null
           away_team_id: string
+          cancelled: boolean
           created_at: string
           extras: NonNullable<Json>
           favorite: string | null
@@ -182,6 +186,7 @@ export type Database = {
         Insert: {
           away_score?: number | null
           away_team_id: string
+          cancelled?: boolean
           created_at?: string
           extras?: NonNullable<Json>
           favorite?: string | null
@@ -195,6 +200,7 @@ export type Database = {
         Update: {
           away_score?: number | null
           away_team_id?: string
+          cancelled?: boolean
           created_at?: string
           extras?: NonNullable<Json>
           favorite?: string | null
@@ -284,6 +290,7 @@ export type Database = {
         Args: { p_amount: number; p_player: string }
         Returns: number
       }
+      cancel_match: { Args: { p_match: string }; Returns: undefined }
       evaluate_coupon: { Args: { p_coupon: string }; Returns: undefined }
       place_coupon: {
         Args: { p_picks: Json; p_player: string; p_stake: number }

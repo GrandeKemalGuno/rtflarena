@@ -51,7 +51,7 @@ const filterSelectClass =
   "h-9 w-full rounded-md border border-border bg-secondary px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
 function isOpen(match: MatchDTO, now: number): boolean {
-  return match.homeScore === null && new Date(match.kickoff).getTime() > now;
+  return match.homeScore === null && !match.cancelled && new Date(match.kickoff).getTime() > now;
 }
 
 function HomePage() {
@@ -360,7 +360,11 @@ function MatchCard({
         </span>
         <span className="flex items-center gap-2 text-muted-foreground">
           {formatKickoff(match.kickoff)}
-          {finished ? (
+          {match.cancelled ? (
+            <span className="rounded-full bg-destructive/20 px-2 py-0.5 font-semibold text-destructive">
+              İptal
+            </span>
+          ) : finished ? (
             <span className="rounded-full bg-secondary px-2 py-0.5 font-semibold text-foreground">Bitti</span>
           ) : open ? (
             <span className="flex items-center gap-1.5 rounded-full bg-gem/15 px-2 py-0.5 font-semibold text-gem">
@@ -381,7 +385,11 @@ function MatchCard({
           {match.favorite === "home" && <FavoriteBadge />}
         </div>
         <div className="flex flex-col items-center gap-2">
-          {finished ? (
+          {match.cancelled ? (
+            <span className="rounded-lg border border-destructive/50 bg-destructive/15 px-3 py-2 text-center text-sm font-bold text-destructive">
+              Maç iptal edildi
+            </span>
+          ) : finished ? (
             <span className="font-display text-3xl text-accent sm:text-4xl">
               {match.homeScore} - {match.awayScore}
             </span>
