@@ -42,6 +42,9 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
             <Link to="/puan-durumu" activeProps={activeTab} className={tabClass}>
               Puan Durumu
             </Link>
+            <Link to="/arsiv" activeProps={activeTab} className={tabClass}>
+              Arşiv
+            </Link>
             {viewer.isAdmin && (
               <Link to="/yonetim" activeProps={activeTab} className={`${tabClass} text-accent`}>
                 Yönetim

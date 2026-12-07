@@ -56,6 +56,18 @@ export type CouponDTO = {
 export type AdminCouponDTO = CouponDTO & { playerName: string };
 export type AdminLoginDTO = { id: string; name: string; at: string };
 export type MemberDTO = { id: string; name: string; balance: number; createdAt: string };
+export type ArchivedMatchDTO = {
+  id: string;
+  homeName: string;
+  awayName: string;
+  homeLogo: string | null;
+  awayLogo: string | null;
+  league: string;
+  kickoff: string;
+  homeScore: number | null;
+  awayScore: number | null;
+  deletedAt: string;
+};
 export type Board = {
   viewer: Viewer;
   teams: TeamDTO[];
@@ -390,6 +402,40 @@ export const logout = createServerFn({ method: "POST" }).handler(async () => {
 export const getBoard = createServerFn({ method: "GET" }).handler(async () => {
   const viewer = await requireViewer();
   return loadBoard(viewer);
+});
+
+// Silinen maçların arşivi; giriş yapmış herkes görebilir.
+export const getArchive = createServerFn({ method: "GET" }).handler(async () => {
+  const viewer = await requireViewer();
+  const db = await admin();
+  const [archive, teams] = await Promise.all([
+    db
+      .from("archived_matches")
+      .select("id, home_team_id, away_team_id, home_name, away_name, league, kickoff, home_score, away_score, deleted_at")
+      .order("deleted_at", { ascending: false })
+      .limit(200),
+    db.from("teams").select("id, logo"),
+  ]);
+  if (archive.error) throw new Error(archive.error.message);
+  if (teams.error) throw new Error(teams.error.message);
+  const logos = new Map(teams.data.map((t) => [t.id, t.logo]));
+  return {
+    viewer,
+    matches: archive.data.map(
+      (m): ArchivedMatchDTO => ({
+        id: m.id,
+        homeName: m.home_name,
+        awayName: m.away_name,
+        homeLogo: (m.home_team_id && logos.get(m.home_team_id)) || null,
+        awayLogo: (m.away_team_id && logos.get(m.away_team_id)) || null,
+        league: m.league,
+        kickoff: m.kickoff,
+        homeScore: m.home_score,
+        awayScore: m.away_score,
+        deletedAt: m.deleted_at,
+      }),
+    ),
+  };
 });
 
 export const getAdminBoard = createServerFn({ method: "GET" }).handler(async () => {

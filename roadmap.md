@@ -25,3 +25,4 @@
 - [x] Maç listesinde lig / saat / tahmin türü filtresi
 - [x] Yönetimde maç saatini ileri alma (+15 dk / +30 dk / +1 saat ya da yeni saat seçme)
 - [x] Yönetimde üyeye puan ekleme
+- [x] Arşiv sayfası: silinen maçlar, üyeler de görür

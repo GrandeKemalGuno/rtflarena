@@ -33,6 +33,46 @@ export type Database = {
         }
         Relationships: []
       }
+      archived_matches: {
+        Row: {
+          away_name: string
+          away_score: number | null
+          away_team_id: string | null
+          deleted_at: string
+          home_name: string
+          home_score: number | null
+          home_team_id: string | null
+          id: string
+          kickoff: string
+          league: string
+        }
+        ComputedFields: never
+        Insert: {
+          away_name: string
+          away_score?: number | null
+          away_team_id?: string | null
+          deleted_at?: string
+          home_name: string
+          home_score?: number | null
+          home_team_id?: string | null
+          id?: string
+          kickoff: string
+          league?: string
+        }
+        Update: {
+          away_name?: string
+          away_score?: number | null
+          away_team_id?: string | null
+          deleted_at?: string
+          home_name?: string
+          home_score?: number | null
+          home_team_id?: string | null
+          id?: string
+          kickoff?: string
+          league?: string
+        }
+        Relationships: []
+      }
       coupon_selections: {
         Row: {
           away_name: string
