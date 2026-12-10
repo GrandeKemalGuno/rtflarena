@@ -24,10 +24,16 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-accent/30 bg-card/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-border bg-background/60 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-          <Link to="/" aria-label="RTFL Arena ana sayfa" className="font-display text-xl tracking-wide">
-            RTFL <span className="text-accent">ARENA</span>
+          <Link to="/" aria-label="RTFL Arena ana sayfa" className="flex items-center gap-2 font-display text-lg tracking-wide">
+            <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-primary to-chart-3 text-sm text-primary-foreground shadow-[0_0_20px_-4px_var(--primary)]">
+              R
+            </span>
+            <span>
+              RTFL{" "}
+              <span className="bg-gradient-to-r from-primary to-chart-3 bg-clip-text text-transparent">ARENA</span>
+            </span>
           </Link>
           <nav
             aria-label="Ana menü"
@@ -65,16 +71,28 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
         </div>
       </header>
       {showBanner && (
-        <>
-          <img
-            src={banner.url}
-            alt="RTFL Arena kadrosu"
-            width={1920}
-            height={1080}
-            className="block aspect-[1920/840] w-full object-cover object-[50%_55%]"
-          />
-          <div className="kilim-border" />
-        </>
+        <div className="mx-auto max-w-6xl px-4 pt-5">
+          <div className="match-card relative overflow-hidden">
+            <img
+              src={banner.url}
+              alt="RTFL Arena kadrosu"
+              width={1920}
+              height={1080}
+              className="block aspect-[1920/700] w-full object-cover object-[50%_55%] opacity-90"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background via-background/20 to-transparent" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-primary/20 via-transparent to-chart-3/25 mix-blend-overlay" />
+            <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4 sm:p-6">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-primary">Maç tahmin arenası</p>
+                <p className="font-display text-2xl leading-tight sm:text-4xl">
+                  RTFL{" "}
+                  <span className="bg-gradient-to-r from-primary to-chart-3 bg-clip-text text-transparent">ARENA</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );
