@@ -796,6 +796,7 @@ export const removeExtra = createServerFn({ method: "POST" })
       .eq("id", data.matchId);
     if (error) throw new Error(error.message);
     return { ok: true as const };
+      });
   export const deleteArchivedMatch = createServerFn({ method: "POST" })
   .inputValidator((data) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data }) => {
