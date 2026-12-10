@@ -806,3 +806,44 @@ export const removeExtra = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
+export type TopMatchStatDTO = { homeName: string; awayName: string; betCount: number };
+export type AdminStatsDTO = {
+  topMatch: TopMatchStatDTO | null;
+  topCoupon: AdminCouponDTO | null;
+};
+
+// İstatistikler: en çok bahis oynanan maç ve en yüksek oranlı kazanan kupon.
+export const getAdminStats = createServerFn({ method: "GET" }).handler(async (): Promise<AdminStatsDTO> => {
+  await requireAdmin();
+  const db = await admin();
+  const [selections, topCoupon] = await Promise.all([
+    db.from("coupon_selections").select("match_id, home_name, away_name"),
+    db
+      .from("coupons")
+      .select(`${COUPON_COLUMNS}, players(name)`)
+      .eq("status", "won")
+      .order("total_odds", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  if (selections.error) throw new Error(selections.error.message);
+  if (topCoupon.error) throw new Error(topCoupon.error.message);
+
+  const counts = new Map<string, { homeName: string; awayName: string; betCount: number }>();
+  for (const s of selections.data) {
+    const existing = counts.get(s.match_id);
+    if (existing) existing.betCount += 1;
+    else counts.set(s.match_id, { homeName: s.home_name, awayName: s.away_name, betCount: 1 });
+  }
+  let topMatch: TopMatchStatDTO | null = null;
+  for (const v of counts.values()) {
+    if (!topMatch || v.betCount > topMatch.betCount) topMatch = v;
+  }
+
+  return {
+    topMatch,
+    topCoupon: topCoupon.data
+      ? { ...toCoupon(topCoupon.data), playerName: topCoupon.data.players?.name ?? "?" }
+      : null,
+  };
+});
