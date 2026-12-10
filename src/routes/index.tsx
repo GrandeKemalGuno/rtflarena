@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Star, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader } from "@/components/site-header";
@@ -48,7 +48,7 @@ type Slip = Record<string, string>;
 
 const NOTIFIED_KEY = "rtfl-match-reminders";
 const filterSelectClass =
-  "h-9 w-full rounded-md border border-border bg-secondary px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
+  "h-9 w-full rounded-lg border border-border bg-secondary px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
 function isOpen(match: MatchDTO, now: number): boolean {
   return match.homeScore === null && !match.cancelled && new Date(match.kickoff).getTime() > now;
@@ -56,6 +56,7 @@ function isOpen(match: MatchDTO, now: number): boolean {
 
 function HomePage() {
   const board = Route.useLoaderData();
+  const isAdmin = board.viewer.isAdmin;
   const router = useRouter();
   const place = useServerFn(placeCoupon);
   const [slip, setSlip] = useState<Slip>({});
@@ -160,18 +161,18 @@ function HomePage() {
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[1fr_340px]">
         <section aria-labelledby="matches-title" className="space-y-4">
           <div className="flex items-center gap-3">
-            <h1 id="matches-title" className="text-2xl text-accent">
+            <h1 id="matches-title" className="text-2xl text-foreground">
               Maçlar
             </h1>
-            <span className="h-px flex-1 bg-gradient-to-r from-accent/60 to-transparent" />
+            <span className="h-px flex-1 bg-gradient-to-r from-primary/60 to-transparent" />
             {board.matches.length > 0 && (
-              <span className="rounded-full border border-accent/40 px-2.5 py-0.5 text-xs font-semibold text-accent">
+              <span className="rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
                 {filtered ? `${visible.length} / ${board.matches.length}` : board.matches.length} maç
               </span>
             )}
           </div>
           {board.matches.length > 0 && (
-            <div className="grid gap-3 rounded-xl border border-border/70 bg-card/70 p-3 sm:grid-cols-3">
+            <div className="match-card grid gap-3 p-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="f-league" className="text-xs text-muted-foreground">Lig</Label>
                 <select
@@ -234,6 +235,7 @@ function HomePage() {
                 home={teams.get(m.homeTeamId)}
                 away={teams.get(m.awayTeamId)}
                 open={isOpen(m, now)}
+                canPick={!isAdmin}
                 countdown={ticking ? countdownParts(m.kickoff, now) : null}
                 selected={slip[m.id]}
                 onPick={(key) => toggle(m.id, key)}
@@ -243,14 +245,26 @@ function HomePage() {
         </section>
 
         <aside className="space-y-6">
+          {isAdmin ? (
+            <section className="match-card space-y-2 p-5 lg:sticky lg:top-4">
+              <h2 className="text-lg text-primary">Yönetici modu</h2>
+              <p className="text-sm text-muted-foreground">
+                Maç sonuçlarını sen girdiğin için tahmin gönderemezsin. Maçları ve üyeleri{" "}
+                <Link to="/yonetim" className="font-semibold text-primary underline-offset-4 hover:underline">
+                  Yönetim
+                </Link>{" "}
+                sayfasından yönetebilirsin.
+              </p>
+            </section>
+          ) : (
           <section
             id="kupon"
             aria-labelledby="slip-title"
-            className="overflow-hidden rounded-lg border border-accent/50 bg-card lg:sticky lg:top-4"
+            className="match-card overflow-hidden lg:sticky lg:top-4"
           >
             <div className="kilim-border" />
             <div className="space-y-4 p-4">
-              <h2 id="slip-title" className="text-xl text-accent">
+              <h2 id="slip-title" className="text-lg text-foreground">
                 Tahmin Listem
               </h2>
               {picks.length === 0 ? (
@@ -262,7 +276,7 @@ function HomePage() {
                   {picks.map((p) => (
                     <li
                       key={p.match.id}
-                      className="flex items-start gap-2 rounded-md bg-secondary p-2 text-sm"
+                      className="flex items-start gap-2 rounded-xl border border-border bg-secondary p-2.5 text-sm"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-semibold">
@@ -309,7 +323,9 @@ function HomePage() {
               </Button>
             </div>
           </section>
+          )}
 
+          {!isAdmin && (
           <p className="text-center text-sm text-muted-foreground">
             Gönderdiğin tahminler{" "}
             <Link to="/tahminlerim" className="font-semibold text-accent underline-offset-4 hover:underline">
@@ -317,13 +333,14 @@ function HomePage() {
             </Link>{" "}
             sayfasında.
           </p>
+          )}
         </aside>
       </main>
 
       {picks.length > 0 && (
         <a
           href="#kupon"
-          className="fixed inset-x-0 bottom-0 flex items-center justify-between border-t border-accent/60 bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground lg:hidden"
+          className="fixed inset-x-3 bottom-3 flex items-center justify-between rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg lg:hidden"
         >
           <span>{picks.length} maç listede</span>
           <span>Çarpan {formatOdd(totalOdds(odds))}x · Listeye git</span>
@@ -338,6 +355,7 @@ function MatchCard({
   home,
   away,
   open,
+  canPick,
   countdown,
   selected,
   onPick,
@@ -346,6 +364,7 @@ function MatchCard({
   home: TeamDTO | undefined;
   away: TeamDTO | undefined;
   open: boolean;
+  canPick: boolean;
   countdown: ReturnType<typeof countdownParts>;
   selected: string | undefined;
   onPick: (key: string) => void;
@@ -353,45 +372,37 @@ function MatchCard({
   const finished = match.homeScore !== null && match.awayScore !== null;
   const groups = [...MARKET_GROUPS, ...match.extras].filter((g) => g.options.some((o) => match.odds[o.key] !== undefined));
   return (
-    <article className="match-card overflow-hidden rounded-2xl border border-accent/25">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5 text-xs">
-        <span className="rounded-full bg-accent/15 px-2.5 py-1 font-semibold uppercase tracking-wide text-accent">
+    <article className={cn("match-card overflow-hidden", selected && "ring-1 ring-primary/60")}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 text-xs">
+        <span className="truncate font-semibold uppercase tracking-wider text-muted-foreground">
           {match.league || "Maç"}
         </span>
         <span className="flex items-center gap-2 text-muted-foreground">
           {formatKickoff(match.kickoff)}
           {match.cancelled ? (
-            <span className="rounded-full bg-destructive/20 px-2 py-0.5 font-semibold text-destructive">
-              İptal
-            </span>
+            <StatusPill className="bg-destructive/20 text-destructive">İptal</StatusPill>
           ) : finished ? (
-            <span className="rounded-full bg-secondary px-2 py-0.5 font-semibold text-foreground">Bitti</span>
+            <StatusPill className="bg-secondary text-foreground">Bitti</StatusPill>
           ) : open ? (
-            <span className="flex items-center gap-1.5 rounded-full bg-gem/15 px-2 py-0.5 font-semibold text-gem">
-              <span className="size-1.5 rounded-full bg-gem" /> Açık
-            </span>
+            <StatusPill className="bg-gem/15 text-gem">
+              <span className="size-1.5 animate-pulse rounded-full bg-gem" /> Açık
+            </StatusPill>
           ) : (
-            <span className="rounded-full bg-destructive/20 px-2 py-0.5 font-semibold text-destructive">
-              Kapandı
-            </span>
+            <StatusPill className="bg-destructive/20 text-destructive">Kapandı</StatusPill>
           )}
         </span>
       </div>
 
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-5 sm:gap-4">
-        <div className="flex min-w-0 flex-col items-center gap-2 text-center">
-          <TeamLogo name={home?.name ?? "?"} logo={home?.logo} className="size-14 sm:size-16" />
-          <span className="w-full truncate text-sm font-semibold sm:text-base">{home?.name}</span>
-          {match.favorite === "home" && <FavoriteBadge />}
-        </div>
+        <TeamSide team={home} favorite={match.favorite === "home"} />
         <div className="flex flex-col items-center gap-2">
           {match.cancelled ? (
-            <span className="rounded-lg border border-destructive/50 bg-destructive/15 px-3 py-2 text-center text-sm font-bold text-destructive">
+            <span className="rounded-xl bg-destructive/15 px-3 py-2 text-center text-sm font-bold text-destructive">
               Maç iptal edildi
             </span>
           ) : finished ? (
-            <span className="font-display text-3xl text-accent sm:text-4xl">
-              {match.homeScore} - {match.awayScore}
+            <span className="rounded-2xl border border-border bg-secondary px-4 py-2 font-display text-3xl tabular-nums sm:text-4xl">
+              {match.homeScore}<span className="px-1 text-muted-foreground">:</span>{match.awayScore}
             </span>
           ) : countdown ? (
             <div role="timer" aria-label="Maça kalan süre" className="flex flex-col items-center gap-1.5">
@@ -406,18 +417,14 @@ function MatchCard({
               </div>
             </div>
           ) : (
-            <span className="font-display text-2xl text-accent">VS</span>
+            <span className="font-display text-2xl text-muted-foreground">VS</span>
           )}
         </div>
-        <div className="flex min-w-0 flex-col items-center gap-2 text-center">
-          <TeamLogo name={away?.name ?? "?"} logo={away?.logo} className="size-14 sm:size-16" />
-          <span className="w-full truncate text-sm font-semibold sm:text-base">{away?.name}</span>
-          {match.favorite === "away" && <FavoriteBadge />}
-        </div>
+        <TeamSide team={away} favorite={match.favorite === "away"} />
       </div>
 
       {groups.length > 0 && (
-        <div className="grid gap-3 border-t border-border/60 bg-background/40 p-4 sm:grid-cols-2">
+        <div className="grid gap-3 border-t border-border bg-background/30 p-4 sm:grid-cols-2">
           {groups.map((g) => (
             <div key={g.id} className={g.id === "ms" ? "sm:col-span-2" : undefined}>
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -431,20 +438,20 @@ function MatchCard({
                     <button
                       key={o.key}
                       type="button"
-                      disabled={!open || odd === undefined}
+                      disabled={!open || !canPick || odd === undefined}
                       aria-pressed={active}
                       onClick={() => onPick(o.key)}
                       className={cn(
-                        "flex min-w-16 flex-1 flex-col items-center gap-0.5 rounded-xl border px-2 py-2 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                        "flex min-w-16 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50",
                         active
-                          ? "border-accent bg-accent text-accent-foreground shadow-gold"
-                          : "border-border/70 bg-secondary/70 hover:-translate-y-0.5 hover:border-accent",
+                          ? "border-primary bg-primary text-primary-foreground shadow-[0_0_24px_-6px_var(--primary)]"
+                          : "border-border bg-secondary hover:-translate-y-0.5 hover:border-primary/70 hover:bg-primary/10",
                       )}
                     >
-                      <span className={cn("text-xs", active ? "font-medium" : "text-muted-foreground")}>
+                      <span className={cn("text-xs", active ? "font-semibold" : "text-muted-foreground")}>
                         {o.label}
                       </span>
-                      <span className="text-base font-bold tabular-nums">
+                      <span className="font-bold tabular-nums">
                         {odd !== undefined ? `${formatOdd(odd)}x` : "—"}
                       </span>
                     </button>
@@ -459,6 +466,26 @@ function MatchCard({
   );
 }
 
+function TeamSide({ team, favorite }: { team: TeamDTO | undefined; favorite: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+      <span className="grid size-18 place-items-center rounded-full border border-border bg-secondary p-2 sm:size-20">
+        <TeamLogo name={team?.name ?? "?"} logo={team?.logo} className="size-12 sm:size-14" />
+      </span>
+      <span className="w-full truncate text-sm font-semibold sm:text-base">{team?.name}</span>
+      {favorite && <FavoriteBadge />}
+    </div>
+  );
+}
+
+function StatusPill({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <span className={cn("flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", className)}>
+      {children}
+    </span>
+  );
+}
+
 function FavoriteBadge() {
   return (
     <span className="flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-accent-foreground">
@@ -469,8 +496,8 @@ function FavoriteBadge() {
 
 function TimeBox({ value, unit }: { value: number; unit: string }) {
   return (
-    <span className="flex min-w-9 flex-col items-center rounded-lg border border-accent/30 bg-background/70 px-1.5 py-1 sm:min-w-11">
-      <span className="font-display text-base leading-none text-accent tabular-nums sm:text-lg">
+    <span className="flex min-w-9 flex-col items-center rounded-xl border border-border bg-secondary px-1.5 py-1.5 sm:min-w-11">
+      <span className="font-display text-base leading-none tabular-nums sm:text-lg">
         {String(value).padStart(2, "0")}
       </span>
       <span className="mt-0.5 text-[10px] leading-none text-muted-foreground">{unit}</span>
