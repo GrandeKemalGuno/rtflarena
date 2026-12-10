@@ -21,6 +21,7 @@ import {
   deleteMember,
   deleteTeam,
   getAdminBoard,
+  getAdminStats,
   getArchive,
   removeExtra,
   setFavorite,
@@ -28,6 +29,7 @@ import {
   settleMatch,
   type AdminCouponDTO,
   type AdminLoginDTO,
+  type AdminStatsDTO,
   type ArchivedMatchDTO,
   type MatchDTO,
   type MemberDTO,
@@ -45,9 +47,9 @@ import {
 } from "@/lib/markets";
 
 export const Route = createFileRoute("/yonetim")({
-   loader: async () => {
-    const [board, archive] = await Promise.all([getAdminBoard(), getArchive()]);
-    return { ...board, archivedMatches: archive.matches };
+      loader: async () => {
+    const [board, archive, stats] = await Promise.all([getAdminBoard(), getArchive(), getAdminStats()]);
+    return { ...board, archivedMatches: archive.matches, stats };
   },
   head: () => ({
     meta: [
@@ -65,7 +67,52 @@ export const Route = createFileRoute("/yonetim")({
 
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
-
+function StatsPanel({ stats }: { stats: AdminStatsDTO }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <section aria-labelledby="top-match-title" className="rounded-lg border border-border bg-card p-4">
+        <h2 id="top-match-title" className="text-sm font-semibold text-muted-foreground">
+          En çok bahis oynanan maç
+        </h2>
+        {stats.topMatch ? (
+          <p className="mt-2 text-lg font-semibold text-accent">
+            {stats.topMatch.homeName} – {stats.topMatch.awayName}
+            <span className="ml-2 text-sm font-normal text-muted-foreground">
+              ({stats.topMatch.betCount} bahis)
+            </span>
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">Henüz veri yok.</p>
+        )}
+      </section>
+      <section aria-labelledby="top-coupon-title" className="rounded-lg border border-border bg-card p-4">
+        <h2 id="top-coupon-title" className="text-sm font-semibold text-muted-foreground">
+          En yüksek oranlı kazanan kupon
+        </h2>
+        {stats.topCoupon ? (
+          <>
+            <p className="mt-2 text-lg font-semibold text-accent">
+              {stats.topCoupon.totalOdds}x
+              <span className="ml-2 text-sm font-normal text-muted-foreground">
+                {stats.topCoupon.playerName} · {formatPoints(stats.topCoupon.stake)} puan yatırdı ·{" "}
+                {formatPoints(stats.topCoupon.payout)} puan kazandı
+              </span>
+            </p>
+            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+              {stats.topCoupon.selections.map((s) => (
+                <li key={s.id}>
+                  {s.homeName} – {s.awayName}: {s.label ?? s.marketKey} ({s.odd}x)
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">Henüz kazanan kupon yok.</p>
+        )}
+      </section>
+    </div>
+  );
+}
 function AdminPage() {
   const board = Route.useLoaderData();
   const router = useRouter();
