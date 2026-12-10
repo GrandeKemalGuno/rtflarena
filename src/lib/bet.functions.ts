@@ -518,6 +518,8 @@ export const placeCoupon = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const viewer = await requireViewer();
+    // Sonuçları yönetici girdiği için yöneticiler tahmin gönderemez.
+    if (viewer.isAdmin) return { ok: false as const, error: "Yöneticiler tahmin gönderemez." };
     const db = await admin();
     const { error } = await db.rpc("place_coupon", {
       p_player: viewer.id,
