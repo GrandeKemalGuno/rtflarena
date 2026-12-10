@@ -1,6 +1,7 @@
 # Rtflarena
 
-bana idda sitesi olan 2.5 2.5 alt gibi maddeler olan maç ekliyip kaldıra bilceğim bi site yap logolarını atıcam oranlı bet sitesi olsun giriş için isim ve şifre girilcek qama şifre benım verdıgım kod olcak kımse gırmesın dıye yabancı
+site
+
 
 This project was built with [Lovable](https://lovable.dev).
 
