@@ -121,9 +121,10 @@ function AdminPage() {
 
   return (
     <div className="min-h-screen pb-10">
-      <SiteHeader viewer={board.viewer} />
-      <main className="mx-auto max-w-6xl space-y-8 px-4 py-6">
+            <main className="mx-auto max-w-6xl space-y-8 px-4 py-6">
         <h1 className="text-2xl text-accent">Yönetim</h1>
+        <StatsPanel stats={board.stats} />
+        <div className="grid gap-6 lg:grid-cols-2">
         <div className="grid gap-6 lg:grid-cols-2">
           <TeamsPanel teams={board.teams} onChange={refresh} />
           <MatchForm teams={board.teams} onChange={refresh} />
