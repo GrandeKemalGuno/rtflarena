@@ -109,7 +109,87 @@ function AdminPage() {
     </div>
   );
 }
+function ArchivePanel({
+  matches,
+  teams,
+  onChange,
+}: {
+  matches: ArchivedMatchDTO[];
+  teams: TeamDTO[];
+  onChange: () => Promise<void>;
+}) {
+  const remove = useServerFn(deleteArchivedMatch);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
+  async function onDelete(match: ArchivedMatchDTO) {
+    const title = `${match.homeName} – ${match.awayName}`;
+    if (
+      !window.confirm(
+        `${title} maçı arşivden kalıcı olarak silinsin mi? Bu işlem geri alınamaz.`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(match.id);
+    try {
+      const res = await remove({ data: { id: match.id } });
+      if (res.ok) toast.success("Maç arşivden kalıcı olarak silindi.");
+      else toast.error(res.error);
+      await onChange();
+    } catch {
+      toast.error("Maç silinemedi.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <section aria-labelledby="archive-title" className="rounded-lg border border-border bg-card p-4">
+      <h2 id="archive-title" className="text-xl text-accent">
+        Arşiv ({matches.length})
+      </h2>
+      {matches.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">Arşivde maç yok.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-border text-sm">
+          {matches.map((m) => (
+            <li key={m.id} className="flex flex-wrap items-center gap-3 py-2">
+              <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+                <TeamLogo name={m.homeName} logo={m.homeLogo} className="size-7" />
+                <TeamLogo name={m.awayName} logo={m.awayLogo} className="size-7" />
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">
+                    {m.homeName} – {m.awayName}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {m.league ? `${m.league} · ` : ""}
+                    {formatKickoff(m.kickoff)}
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {m.cancelled
+                  ? "FFT"
+                  : m.homeScore !== null && m.awayScore !== null
+                    ? `${m.homeScore} - ${m.awayScore}`
+                    : "Sonuçsuz"}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`${m.homeName} – ${m.awayName} maçını arşivden kalıcı sil`}
+                disabled={busyId === m.id}
+                onClick={() => onDelete(m)}
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 function AdminLoginsPanel({ logins }: { logins: AdminLoginDTO[] }) {
   return (
     <section aria-labelledby="admin-logins-title" className="rounded-lg border border-border bg-card p-4">
