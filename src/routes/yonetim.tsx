@@ -16,16 +16,19 @@ import {
   addPoints,
   addTeam,
   cancelMatch,
+  deleteArchivedMatch,
   deleteMatch,
   deleteMember,
   deleteTeam,
   getAdminBoard,
+  getArchive,
   removeExtra,
   setFavorite,
   setKickoff,
   settleMatch,
   type AdminCouponDTO,
   type AdminLoginDTO,
+  type ArchivedMatchDTO,
   type MatchDTO,
   type MemberDTO,
   type TeamDTO,
@@ -42,7 +45,10 @@ import {
 } from "@/lib/markets";
 
 export const Route = createFileRoute("/yonetim")({
-  loader: () => getAdminBoard(),
+   loader: async () => {
+    const [board, archive] = await Promise.all([getAdminBoard(), getArchive()]);
+    return { ...board, archivedMatches: archive.matches };
+  },
   head: () => ({
     meta: [
       { title: "Yönetim — RTFL Arena" },
@@ -95,6 +101,7 @@ function AdminPage() {
             </ul>
           )}
         </section>
+        <ArchivePanel matches={board.archivedMatches} teams={board.teams} onChange={refresh} />
         <CouponsPanel coupons={board.allCoupons} />
         <MembersPanel members={board.members} onChange={refresh} />
         <AdminLoginsPanel logins={board.adminLogins} />
