@@ -12,32 +12,23 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Design system definition.
- *
- * The design lives in this file: oklch color tokens on the shadcn variables
- * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
- * new tokens as needed, font tokens, and custom styles and animations.
- *
- * The @theme inline block maps CSS custom properties to Tailwind utility
- * classes (e.g. --color-primary -> bg-primary, text-primary).
- *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
- *
- * To add a new semantic color:
- * 1. Add the variable to :root (light value) and .dark (dark value)
- * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ * RTFL Arena — "Gece maçı" cam teması.
+ * Stadyum ışıkları gibi iki yumuşak ışık kaynağı (turkuaz + mor) koyu zeminin
+ * üstünde yanar; tüm kartlar bu ışığın önünde duran buzlu cam panellerdir.
+ * Altın (accent) yalnızca puan, kazanç ve favori için kullanılır.
+ * Bileşenlerin kullandığı tüm sınıf adları (kilim-border, match-card, bg-scrim,
+ * shadow-gold, gem, notice) korunmuştur; bileşen dosyalarına dokunmaya gerek yok.
  */
 
 @theme inline {
   --color-gem: var(--gem);
   --color-notice: var(--notice);
   --color-notice-foreground: var(--notice-foreground);
-  --font-display: "Alfa Slab One", ui-serif, serif;
-  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Unbounded", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
   --shadow-gold: var(--shadow-gold);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
@@ -79,80 +70,67 @@
 }
 
 :root {
-  --radius: 0.5rem;
-  --background: oklch(0.17 0.03 265);
-  --foreground: oklch(0.95 0.03 85);
-  --card: oklch(0.22 0.035 265);
-  --card-foreground: oklch(0.95 0.03 85);
-  --popover: oklch(0.22 0.035 265);
-  --popover-foreground: oklch(0.95 0.03 85);
-  --primary: oklch(0.52 0.2 27);
-  --primary-foreground: oklch(0.97 0.02 85);
-  --secondary: oklch(0.29 0.04 265);
-  --secondary-foreground: oklch(0.95 0.03 85);
-  --muted: oklch(0.26 0.03 265);
-  --muted-foreground: oklch(0.76 0.04 80);
-  --accent: oklch(0.8 0.13 80);
-  --accent-foreground: oklch(0.2 0.03 265);
-  --destructive: oklch(0.6 0.22 25);
-  --destructive-foreground: oklch(0.97 0.02 85);
-  --border: oklch(0.38 0.06 50);
-  --input: oklch(0.38 0.06 50);
-  --ring: oklch(0.8 0.13 80);
-  --chart-1: oklch(0.52 0.2 27);
-  --chart-2: oklch(0.8 0.13 80);
-  --chart-3: oklch(0.65 0.17 50);
-  --chart-4: oklch(0.45 0.08 265);
-  --chart-5: oklch(0.9 0.05 85);
-  --sidebar: oklch(0.2 0.03 265);
-  --sidebar-foreground: oklch(0.95 0.03 85);
-  --sidebar-primary: oklch(0.52 0.2 27);
-  --sidebar-primary-foreground: oklch(0.97 0.02 85);
-  --sidebar-accent: oklch(0.29 0.04 265);
-  --sidebar-accent-foreground: oklch(0.95 0.03 85);
-  --sidebar-border: oklch(0.38 0.06 50);
-  --sidebar-ring: oklch(0.8 0.13 80);
-  --gem: oklch(0.76 0.2 150);
-  --notice: oklch(1 0 0);
-  --notice-foreground: oklch(0.2 0.03 265);
-  --shadow-gold: 0 0 0 1px oklch(0.8 0.13 80 / 0.5), 0 8px 24px -8px oklch(0.8 0.13 80 / 0.35);
-  --scrim: linear-gradient(to bottom, oklch(0.17 0.03 265 / 0.35), oklch(0.17 0.03 265 / 0.95));
-}
+  --radius: 1rem;
 
-.dark {
-  color-scheme: dark;
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  /* Zemin: gece mavisi */
+  --background: oklch(0.16 0.045 275);
+  --foreground: oklch(0.97 0.01 260);
+
+  /* Cam yüzeyler (yarı saydam) */
+  --card: oklch(1 0 0 / 0.06);
+  --card-foreground: oklch(0.97 0.01 260);
+  --popover: oklch(0.22 0.05 275 / 0.85);
+  --popover-foreground: oklch(0.97 0.01 260);
+
+  /* Ana renk: stadyum ışığı turkuazı */
+  --primary: oklch(0.78 0.14 195);
+  --primary-foreground: oklch(0.18 0.05 260);
+
+  --secondary: oklch(1 0 0 / 0.08);
+  --secondary-foreground: oklch(0.97 0.01 260);
+  --muted: oklch(1 0 0 / 0.05);
+  --muted-foreground: oklch(0.78 0.03 265);
+
+  /* Altın: yalnızca puan / kazanç / favori */
+  --accent: oklch(0.84 0.14 82);
+  --accent-foreground: oklch(0.2 0.04 270);
+
+  --destructive: oklch(0.66 0.21 18);
+  --destructive-foreground: oklch(0.98 0.01 260);
+
+  --border: oklch(1 0 0 / 0.12);
+  --input: oklch(1 0 0 / 0.14);
+  --ring: oklch(0.78 0.14 195);
+
+  --chart-1: oklch(0.78 0.14 195);
+  --chart-2: oklch(0.84 0.14 82);
+  --chart-3: oklch(0.68 0.19 305);
+  --chart-4: oklch(0.72 0.17 150);
+  --chart-5: oklch(0.66 0.21 18);
+
+  --sidebar: oklch(1 0 0 / 0.05);
+  --sidebar-foreground: oklch(0.97 0.01 260);
+  --sidebar-primary: oklch(0.78 0.14 195);
+  --sidebar-primary-foreground: oklch(0.18 0.05 260);
+  --sidebar-accent: oklch(1 0 0 / 0.08);
+  --sidebar-accent-foreground: oklch(0.97 0.01 260);
+  --sidebar-border: oklch(1 0 0 / 0.12);
+  --sidebar-ring: oklch(0.78 0.14 195);
+
+  --gem: oklch(0.8 0.19 150);
+  --notice: oklch(0.98 0.01 260 / 0.9);
+  --notice-foreground: oklch(0.2 0.05 270);
+
+  /* Işık kaynakları */
+  --glow-cyan: oklch(0.72 0.15 200);
+  --glow-violet: oklch(0.55 0.22 300);
+
+  --glass-blur: 18px;
+  --glass-edge: inset 0 1px 0 oklch(1 0 0 / 0.14);
+  --shadow-gold:
+    0 0 0 1px oklch(0.84 0.14 82 / 0.55),
+    0 10px 30px -10px oklch(0.84 0.14 82 / 0.45);
+  --scrim: linear-gradient(to bottom, oklch(0.16 0.045 275 / 0.2), oklch(0.16 0.045 275 / 0.92));
 }
 
 @layer base {
@@ -160,61 +138,113 @@
     border-color: var(--color-border);
   }
 
-  body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
-  }
-}
-
-@layer base {
   html {
     color-scheme: dark;
   }
+
   body {
     font-family: var(--font-sans);
+    background-color: var(--color-background);
+    color: var(--color-foreground);
     min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    /* İki stadyum ışığı + zeminde çok hafif saha çizgisi */
     background-image:
-      radial-gradient(ellipse 90% 55% at 50% -10%, color-mix(in oklab, var(--primary) 34%, transparent), transparent 70%),
-      radial-gradient(ellipse 60% 45% at 100% 100%, color-mix(in oklab, var(--accent) 12%, transparent), transparent 70%),
-      radial-gradient(ellipse 55% 40% at 0% 85%, color-mix(in oklab, var(--primary) 14%, transparent), transparent 70%),
-      repeating-linear-gradient(45deg, color-mix(in oklab, var(--accent) 5%, transparent) 0 1px, transparent 1px 28px),
-      repeating-linear-gradient(-45deg, color-mix(in oklab, var(--accent) 5%, transparent) 0 1px, transparent 1px 28px);
+      radial-gradient(ellipse 60% 50% at 12% 0%, color-mix(in oklab, var(--glow-cyan) 38%, transparent), transparent 70%),
+      radial-gradient(ellipse 55% 45% at 92% 18%, color-mix(in oklab, var(--glow-violet) 40%, transparent), transparent 70%),
+      radial-gradient(ellipse 70% 40% at 50% 110%, color-mix(in oklab, var(--glow-cyan) 16%, transparent), transparent 70%),
+      radial-gradient(circle at 50% 50%, transparent 0 22vmin, color-mix(in oklab, white 4%, transparent) 22vmin calc(22vmin + 1px), transparent calc(22vmin + 1px));
     background-attachment: fixed;
   }
+
   h1,
   h2,
   h3 {
     font-family: var(--font-display);
-    letter-spacing: 0.02em;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+  }
+
+  /* shadcn kartlarını ve açılır pencereleri buzlu cama çevir */
+  [data-slot="card"],
+  [data-slot="dialog-content"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="select-content"],
+  [data-slot="sheet-content"] {
+    backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+    box-shadow: var(--glass-edge), 0 20px 50px -30px oklch(0 0 0 / 0.8);
+  }
+
+  [data-slot="input"],
+  [data-slot="select-trigger"],
+  [data-slot="textarea"] {
+    background-color: oklch(1 0 0 / 0.04);
+    backdrop-filter: blur(8px);
+  }
+
+  [data-slot="button"] {
+    transition: background-color 150ms, box-shadow 150ms, transform 120ms;
+  }
+  [data-slot="button"]:active {
+    transform: scale(0.98);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+
+  /* Tarayıcı blur desteklemiyorsa camı daha opak yap ki yazılar okunsun */
+  @supports not (backdrop-filter: blur(1px)) {
+    :root {
+      --card: oklch(0.24 0.05 275 / 0.95);
+      --popover: oklch(0.24 0.05 275 / 0.98);
+    }
   }
 }
 
-/* Halı kenarı: kırmızı-altın zikzak şerit */
+/* Eski kilim şeridi yerine: turkuazdan mora akan ince ışık çizgisi */
 @utility kilim-border {
-  height: 12px;
-  background-color: var(--background);
-  background-image:
-    linear-gradient(135deg, var(--accent) 25%, transparent 25%),
-    linear-gradient(225deg, var(--accent) 25%, transparent 25%),
-    linear-gradient(315deg, var(--primary) 25%, transparent 25%),
-    linear-gradient(45deg, var(--primary) 25%, transparent 25%);
-  background-size: 12px 12px;
-  background-position:
-    -6px 0,
-    -6px 0,
-    0 0,
-    0 0;
+  height: 2px;
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    var(--glow-cyan) 20%,
+    var(--accent) 50%,
+    var(--glow-violet) 80%,
+    transparent
+  );
+  opacity: 0.8;
 }
 
 @utility bg-scrim {
   background-image: var(--scrim);
 }
 
-/* Maç kartı: hafif ışıltılı koyu cam görünümü */
+/* Maç kartı: ışığın önünde duran buzlu cam panel */
 @utility match-card {
+  position: relative;
+  background-color: oklch(1 0 0 / 0.06);
   background-image:
-    radial-gradient(ellipse 70% 90% at 50% 0%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 70%),
-    linear-gradient(to bottom, color-mix(in oklab, var(--card) 92%, transparent), color-mix(in oklab, var(--background) 88%, transparent));
-  box-shadow: 0 18px 40px -24px oklch(0 0 0 / 0.8);
-  backdrop-filter: blur(6px);
+    linear-gradient(135deg, oklch(1 0 0 / 0.1), transparent 45%),
+    radial-gradient(ellipse 80% 60% at 100% 0%, color-mix(in oklab, var(--glow-violet) 18%, transparent), transparent 70%);
+  border: 1px solid oklch(1 0 0 / 0.12);
+  border-radius: var(--radius-xl);
+  backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  box-shadow:
+    var(--glass-edge),
+    0 24px 50px -28px oklch(0 0 0 / 0.85);
 }
