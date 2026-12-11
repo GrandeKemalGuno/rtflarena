@@ -12,7 +12,7 @@ export function formatKickoff(iso: string): string {
 }
 
 export function formatPoints(value: number): string {
-  return value.toLocaleString("tr-TR", { maximumFractionDigits: 2 });
+  return Math.round(value).toLocaleString("tr-TR");
 }
 
 export function formatOdd(value: number): string {
