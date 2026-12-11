@@ -29,39 +29,65 @@ function LeaderboardPage() {
       <SiteHeader viewer={board.viewer} />
       <main className="mx-auto max-w-2xl space-y-6 px-4 py-6">
         <div className="flex items-center gap-3">
-          <h1 className="text-2xl text-accent">Puan Durumu</h1>
-          <span className="h-px flex-1 bg-gradient-to-r from-accent/60 to-transparent" />
+          <h1 className="text-2xl text-foreground">Puan Durumu</h1>
+          <span className="h-px flex-1 bg-gradient-to-r from-primary/60 to-transparent" />
         </div>
         {board.leaderboard.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground">
-            Henüz kayıt olan yok.
-          </p>
+          <p className="match-card p-8 text-center text-muted-foreground">Henüz kayıt olan yok.</p>
         ) : (
-          <ol className="overflow-hidden rounded-lg border border-border bg-card">
-            {board.leaderboard.map((p, i) => (
-              <li
-                key={p.id}
-                className={cn(
-                  "flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3 last:border-b-0",
-                  p.id === board.viewer.id && "bg-secondary font-semibold",
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <span
-                    className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold",
-                      i < 3 ? "bg-accent text-accent-foreground" : "bg-secondary text-muted-foreground",
-                    )}
-                  >
-                    {i + 1}
+          <ol className="match-card overflow-hidden">
+            {board.leaderboard.map((p, i) => {
+              const rate = p.settled > 0 ? Math.round((p.won / p.settled) * 100) : null;
+              return (
+                <li
+                  key={p.id}
+                  className={cn(
+                    "flex items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0",
+                    p.id === board.viewer.id && "bg-primary/10",
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={cn(
+                        "flex size-9 shrink-0 items-center justify-center rounded-full font-display text-sm",
+                        i === 0
+                          ? "bg-accent text-accent-foreground shadow-gold"
+                          : i < 3
+                            ? "border border-accent/60 text-accent"
+                            : "bg-secondary text-muted-foreground",
+                      )}
+                    >
+                      {i + 1}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{p.name}</span>
+                      <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                        {p.settled === 0 ? (
+                          "Henüz sonuçlanan tahmin yok"
+                        ) : (
+                          <>
+                            <span>{p.settled} tahmin</span>
+                            <span className="text-gem">{p.won} kazandı</span>
+                            <span>
+                              %{rate} isabet
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      {rate !== null && (
+                        <span className="mt-1 block h-1 w-28 overflow-hidden rounded-full bg-secondary">
+                          <span className="block h-full rounded-full bg-gradient-to-r from-primary to-chart-3" style={{ width: `${rate}%` }} />
+                        </span>
+                      )}
+                    </span>
                   </span>
-                  <span className="truncate">{p.name}</span>
-                </span>
-                <span className="shrink-0 font-bold text-accent tabular-nums">
-                  {formatPoints(p.balance)} puan
-                </span>
-              </li>
-            ))}
+                  <span className="shrink-0 text-right font-bold text-accent tabular-nums">
+                    {formatPoints(p.balance)}
+                    <span className="block text-[11px] font-normal text-muted-foreground">puan</span>
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         )}
       </main>
