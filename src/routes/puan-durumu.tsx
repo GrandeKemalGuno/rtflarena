@@ -103,7 +103,7 @@ function LeaderboardPage() {
                       </Link>
                       <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                         {p.settled === 0 ? (
-                          "Henüz sonuçlanan tahmin yok"
+                          p.pending > 0 ? `${p.pending} tahmin sonuç bekliyor` : "Henüz tahmin yok"
                         ) : (
                           <>
                             <span>{p.settled} tahmin</span>
@@ -138,7 +138,7 @@ function LeaderboardPage() {
 
 type Entry = { id: string; name: string; balance: number };
 const PODIUM = [
-  { place: 2, height: "h-20", ring: "border-slate-300/70 text-slate-200", bar: "from-slate-300/30" },
+  { place: 2, height: "h-20", ring: "border-slate-200 text-slate-100 shadow-[0_0_16px_-4px_rgb(226_232_240)]", bar: "from-slate-200/45" },
   { place: 1, height: "h-28", ring: "border-accent text-accent shadow-gold", bar: "from-accent/40" },
   { place: 3, height: "h-14", ring: "border-orange-400/70 text-orange-300", bar: "from-orange-400/30" },
 ];
