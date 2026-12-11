@@ -260,3 +260,12 @@
     var(--glass-edge),
     0 24px 50px -28px oklch(0 0 0 / 0.85);
 }
+
+/* Maç kartları: kırmızı saydam cam, zeminden daha belirgin ayrılsın */
+@utility match-red {
+  background-color: oklch(0.45 0.17 22 / 0.22) !important;
+  background-image:
+    linear-gradient(135deg, oklch(1 0 0 / 0.08), transparent 45%),
+    radial-gradient(ellipse 80% 60% at 0% 0%, oklch(0.6 0.2 25 / 0.25), transparent 70%) !important;
+  border-color: oklch(0.7 0.18 25 / 0.35) !important;
+}
