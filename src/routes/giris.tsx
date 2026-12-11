@@ -21,6 +21,10 @@ export const Route = createFileRoute("/giris")({
       { property: "og:title", content: "Giriş — RTFL Arena" },
       { property: "og:description", content: "RTFL Arena: RTFL oyuncuları için ücretsiz tahmin simülasyonu. Gerçek para yok." },
       { property: "og:type", content: "website" },
+      { property: "og:image", content: "https://rtflarena.lovable.app/og.png" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { name: "twitter:image", content: "https://rtflarena.lovable.app/og.png" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
@@ -104,11 +108,13 @@ function LoginPage() {
         aria-hidden="true"
       />
       <div className="absolute inset-0 bg-scrim" aria-hidden="true" />
-      <div className="relative w-full max-w-sm overflow-hidden rounded-lg border border-accent/60 bg-card shadow-gold">
-        <div className="kilim-border" />
+      <div className="match-card relative w-full max-w-sm overflow-hidden backdrop-blur-xl">
         <form onSubmit={onSubmit} method="post" className="space-y-5 p-6" noValidate>
           <div className="text-center">
-            <h1 className="text-3xl text-accent">RTFL ARENA</h1>
+            <img src="/logo.png" alt="" width={88} height={88} className="mx-auto mb-3 size-22 drop-shadow-[0_0_18px_rgba(255,40,40,0.45)]" />
+            <h1 className="text-3xl">
+              RTFL <span className="bg-gradient-to-r from-primary to-chart-3 bg-clip-text text-transparent">ARENA</span>
+            </h1>
             <p className="mt-2 text-sm font-semibold uppercase tracking-wide text-foreground">
               Arkadaşlar arasındadır
             </p>
