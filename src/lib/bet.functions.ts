@@ -4,6 +4,8 @@ import { redirect } from "@tanstack/react-router";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
+import { HORSES, RACE_MAX_STAKE } from "./horses";
+
 import {
   buildExtra,
   MARKET_KEYS,
@@ -435,6 +437,66 @@ export const uploadAvatar = createServerFn({ method: "POST" })
       .upload(`${viewer.id}.webp`, bytes, { contentType, upsert: true, cacheControl: "60" });
     if (error) return { ok: false as const, error: "Fotoğraf yüklenemedi, tekrar dene." };
     return { ok: true as const };
+  });
+
+/* ---------------- At yarışı ---------------- */
+
+export const getRaceInfo = createServerFn({ method: "GET" }).handler(async () => {
+  const viewer = await requireViewer();
+  return { viewer };
+});
+
+export const playRace = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z
+      .object({
+        horse: z.number().int().min(0).max(HORSES.length - 1),
+        stake: z.number().int().min(1).max(RACE_MAX_STAKE),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const viewer = await requireViewer();
+    if (viewer.isAdmin) return { ok: false as const, error: "Yöneticiler yarışa katılamaz." };
+    const db = await admin();
+    // Kazanma ihtimali orana göre: oran küçükse at favori. Sıralama sunucuda belirlenir.
+    const weights = HORSES.map((h) => 1 / h.odd);
+    const order: number[] = [];
+    const left = weights.map((w, i) => ({ w, i }));
+    while (left.length > 0) {
+      const total = left.reduce((a, b) => a + b.w, 0);
+      let roll = Math.random() * total;
+      let k = 0;
+      for (; k < left.length - 1; k++) {
+        roll -= left[k]?.w ?? 0;
+        if (roll < 0) break;
+      }
+      order.push((left.splice(k, 1)[0] as { i: number }).i);
+    }
+    const winner = order[0] as number;
+    const won = winner === data.horse;
+    const payout = won ? Math.round(data.stake * (HORSES[data.horse]?.odd ?? 0)) : 0;
+    const delta = payout - data.stake;
+    // Bakiye "eski değerdeyse güncelle" ile değiştirilir: aynı anda başka işlem olsa bile puan karışmaz.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data: p, error } = await db.from("players").select("balance").eq("id", viewer.id).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!p) return { ok: false as const, error: "Oyuncu bulunamadı." };
+      const balance = Number(p.balance);
+      if (balance < data.stake) return { ok: false as const, error: "Puanın yetmiyor." };
+      const next = balance + delta;
+      const { data: updated, error: uErr } = await db
+        .from("players")
+        .update({ balance: next })
+        .eq("id", viewer.id)
+        .eq("balance", p.balance)
+        .select("balance");
+      if (uErr) throw new Error(uErr.message);
+      if (updated && updated.length > 0) {
+        return { ok: true as const, order, winner, won, payout, balance: next };
+      }
+    }
+    return { ok: false as const, error: "Şu an yoğunluk var, tekrar dene." };
   });
 
 /* ---------------- Günlük şans çarkı ---------------- */
