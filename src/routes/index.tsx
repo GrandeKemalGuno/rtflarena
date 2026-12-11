@@ -71,6 +71,33 @@ function HomePage() {
   const router = useRouter();
   const place = useServerFn(placeCoupon);
   const [slip, setSlip] = useState<Slip>({});
+
+  // Paylaşılan kupondan "Bu kuponu sen de oyna" ile gelindiyse seçimleri listeye ekle.
+  useEffect(() => {
+    const raw = sessionStorage.getItem("rtfl-import-slip");
+    if (!raw) return;
+    sessionStorage.removeItem("rtfl-import-slip");
+    try {
+      const wanted = JSON.parse(raw) as { matchId: string; key: string }[];
+      const t = Date.now();
+      const next: Slip = {};
+      for (const w of wanted) {
+        const m = board.matches.find((x) => x.id === w.matchId);
+        if (m && isOpen(m, t) && m.odds[w.key] !== undefined) next[w.matchId] = w.key;
+      }
+      const added = Object.keys(next).length;
+      if (added === 0) {
+        toast.error("Bu kupondaki maçların hepsi başlamış, eklenemedi.");
+      } else {
+        setSlip(next);
+        toast.success(
+          added === wanted.length ? "Kupon tahmin listene eklendi." : `${added} maç eklendi, başlamış maçlar atlandı.`,
+        );
+      }
+    } catch {
+      // bozuk veri: görmezden gel
+    }
+  }, [board.matches]);
   const [stake, setStake] = useState("50");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -257,6 +284,7 @@ function HomePage() {
                 canPick={!isAdmin}
                 picks={board.picks[m.id] ?? {}}
                 winners={board.winners[m.id] ?? []}
+                revealed={board.revealed[m.id] ?? []}
                 now={now}
                 countdown={ticking ? countdownParts(m.kickoff, now) : null}
                 selected={slip[m.id]}
@@ -444,6 +472,7 @@ function MatchCard({
   canPick,
   picks,
   winners,
+  revealed,
   now,
   countdown,
   selected,
@@ -456,6 +485,7 @@ function MatchCard({
   canPick: boolean;
   picks: Record<string, number>;
   winners: string[];
+  revealed: { name: string; key: string; label: string | null }[];
   now: number;
   countdown: ReturnType<typeof countdownParts>;
   selected: string | undefined;
@@ -468,7 +498,7 @@ function MatchCard({
   return (
     <article
       className={cn(
-        "match-card overflow-hidden",
+        "match-card match-red overflow-hidden",
         soon && "ring-1 ring-orange-400/70 shadow-[0_0_30px_-10px_rgb(251_146_60)]",
         selected && "ring-1 ring-primary/60",
       )}
@@ -550,14 +580,14 @@ function MatchCard({
                         "flex min-w-16 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50",
                         active
                           ? "border-primary bg-primary text-primary-foreground shadow-[0_0_24px_-6px_var(--primary)]"
-                          : "border-border bg-secondary hover:-translate-y-0.5 hover:border-primary/70 hover:bg-primary/10",
+                          : "border-white/15 bg-white/10 hover:-translate-y-0.5 hover:border-primary/70 hover:bg-primary/15",
                       )}
                     >
-                      <span className={cn("text-xs", active ? "font-semibold" : "text-muted-foreground")}>
+                      <span className={cn("text-xs font-medium", active ? "font-semibold" : "text-foreground/75")}>
                         {o.label}
                       </span>
                       <span className="flex flex-col items-end leading-tight">
-                        <span className="font-bold tabular-nums">
+                        <span className="text-base font-bold tabular-nums">
                           {odd !== undefined ? `${formatOdd(odd)}x` : "—"}
                         </span>
                         {groupTotal > 0 && (
@@ -573,6 +603,19 @@ function MatchCard({
             </div>
             );
           })}
+        </div>
+      )}
+      {!open && !match.cancelled && revealed.length > 0 && (
+        <div className="border-t border-border px-4 py-2.5 text-xs">
+          <p className="mb-1.5 font-semibold text-muted-foreground">👀 Arkadaşların ne dedi?</p>
+          <div className="flex flex-wrap gap-1.5">
+            {revealed.map((r) => (
+              <span key={`${r.name}-${r.key}`} className="rounded-full border border-border bg-secondary px-2 py-0.5">
+                <span className="font-semibold">{r.name}</span>
+                <span className="text-muted-foreground"> · {optionLabel(r.key, match.extras, r.label)}</span>
+              </span>
+            ))}
+          </div>
         </div>
       )}
       {finished && !match.cancelled && (
