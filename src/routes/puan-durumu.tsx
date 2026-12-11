@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { AvatarImage } from "@/components/avatar-image";
 import { SiteHeader } from "@/components/site-header";
 import { getBoard } from "@/lib/bet.functions";
 import { formatPoints } from "@/lib/format";
@@ -86,6 +87,7 @@ function LeaderboardPage() {
                     >
                       {i + 1}
                     </span>
+                    <AvatarImage id={p.id} name={p.name} className="size-10 text-sm" />
                     <span className="min-w-0">
                       <Link
                         to="/oyuncu/$id"
@@ -150,8 +152,11 @@ function Podium({ top }: { top: Entry[] }) {
         return (
           <div key={p.id} className="flex min-w-0 flex-col items-center gap-2 text-center">
             {place === 1 && <span aria-hidden className="text-2xl">👑</span>}
-            <span className={cn("grid size-12 place-items-center rounded-full border-2 bg-secondary font-display text-lg", ring)}>
-              {place}
+            <span className="relative">
+              <AvatarImage id={p.id} name={p.name} className={cn("size-14 border-2 text-lg", ring)} />
+              <span className={cn("absolute -right-1 -bottom-1 grid size-6 place-items-center rounded-full border-2 bg-background font-display text-xs", ring)}>
+                {place}
+              </span>
             </span>
             <Link to="/oyuncu/$id" params={{ id: p.id }} className="w-full truncate text-sm font-semibold hover:text-primary">
               {p.name}
