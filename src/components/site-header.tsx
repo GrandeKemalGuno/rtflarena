@@ -78,8 +78,17 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
               height={1080}
               className="block aspect-[1920/700] w-full object-cover object-[50%_55%] opacity-90"
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background/70 via-transparent to-transparent" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background via-background/20 to-transparent" />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-primary/20 via-transparent to-chart-3/25 mix-blend-overlay" />
+            <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4 sm:p-6">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-primary">Maç tahmin arenası</p>
+                <p className="font-display text-2xl leading-tight sm:text-4xl">
+                  RTFL{" "}
+                  <span className="bg-gradient-to-r from-primary to-chart-3 bg-clip-text text-transparent">ARENA</span>
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       )}
