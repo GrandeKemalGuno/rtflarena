@@ -237,6 +237,7 @@ function HomePage() {
                 open={isOpen(m, now)}
                 canPick={!isAdmin}
                 picks={board.picks[m.id] ?? {}}
+                winners={board.winners[m.id] ?? []}
                 now={now}
                 countdown={ticking ? countdownParts(m.kickoff, now) : null}
                 selected={slip[m.id]}
@@ -359,6 +360,7 @@ function MatchCard({
   open,
   canPick,
   picks,
+  winners,
   now,
   countdown,
   selected,
@@ -370,6 +372,7 @@ function MatchCard({
   open: boolean;
   canPick: boolean;
   picks: Record<string, number>;
+  winners: string[];
   now: number;
   countdown: ReturnType<typeof countdownParts>;
   selected: string | undefined;
@@ -488,6 +491,12 @@ function MatchCard({
             );
           })}
         </div>
+      )}
+      {finished && !match.cancelled && (
+        <p className="border-t border-border bg-gem/5 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-gem">🏆 Tutturanlar: </span>
+          <span className="text-muted-foreground">{winners.length > 0 ? winners.join(", ") : "Kimse tutturamadı"}</span>
+        </p>
       )}
     </article>
   );
