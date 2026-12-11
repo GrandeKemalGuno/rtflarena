@@ -1,4 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { SiteHeader } from "@/components/site-header";
 import { getBoard } from "@/lib/bet.functions";
@@ -23,6 +24,7 @@ export const Route = createFileRoute("/puan-durumu")({
 
 function LeaderboardPage() {
   const board = Route.useLoaderData();
+  const [tab, setTab] = useState<"all" | "week">("all");
 
   return (
     <div className="min-h-screen pb-10">
@@ -32,7 +34,30 @@ function LeaderboardPage() {
           <h1 className="text-2xl text-foreground">Puan Durumu</h1>
           <span className="h-px flex-1 bg-gradient-to-r from-primary/60 to-transparent" />
         </div>
-        {board.leaderboard.length === 0 ? (
+        <div role="tablist" className="match-card inline-flex gap-1 p-1">
+          {(
+            [
+              ["all", "Genel"],
+              ["week", "👑 Haftanın kralı"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={cn(
+                "rounded-xl px-4 py-1.5 text-sm font-semibold transition-colors",
+                tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {tab === "week" ? (
+          <WeeklyBoard rows={board.weekly} viewerId={board.viewer.id} />
+        ) : board.leaderboard.length === 0 ? (
           <p className="match-card p-8 text-center text-muted-foreground">Henüz kayıt olan yok.</p>
         ) : (
           <>
@@ -62,7 +87,18 @@ function LeaderboardPage() {
                       {i + 1}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate font-semibold">{p.name}</span>
+                      <Link
+                        to="/oyuncu/$id"
+                        params={{ id: p.id }}
+                        className="flex items-center gap-1.5 truncate font-semibold hover:text-primary"
+                      >
+                        <span className="truncate">{p.name}</span>
+                        {p.badges.map((b) => (
+                          <span key={b.icon} title={b.label} aria-label={b.label} className="text-sm">
+                            {b.icon}
+                          </span>
+                        ))}
+                      </Link>
                       <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                         {p.settled === 0 ? (
                           "Henüz sonuçlanan tahmin yok"
@@ -117,12 +153,54 @@ function Podium({ top }: { top: Entry[] }) {
             <span className={cn("grid size-12 place-items-center rounded-full border-2 bg-secondary font-display text-lg", ring)}>
               {place}
             </span>
-            <span className="w-full truncate text-sm font-semibold">{p.name}</span>
+            <Link to="/oyuncu/$id" params={{ id: p.id }} className="w-full truncate text-sm font-semibold hover:text-primary">
+              {p.name}
+            </Link>
             <span className="text-xs font-bold text-accent tabular-nums">{formatPoints(p.balance)}</span>
             <div className={cn("w-full rounded-t-xl bg-gradient-to-t to-transparent", height, bar)} />
           </div>
         );
       })}
     </section>
+  );
+}
+
+function WeeklyBoard({ rows, viewerId }: { rows: { id: string; name: string; net: number; won: number }[]; viewerId: string }) {
+  if (rows.length === 0) {
+    return <p className="match-card p-8 text-center text-muted-foreground">Son 7 günde sonuçlanan kupon yok.</p>;
+  }
+  return (
+    <ol className="match-card overflow-hidden">
+      {rows.map((p, i) => (
+        <li
+          key={p.id}
+          className={cn(
+            "flex items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0",
+            p.id === viewerId && "bg-primary/10",
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-3">
+            <span
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-full font-display text-sm",
+                i === 0 ? "bg-accent text-accent-foreground shadow-gold" : "bg-secondary text-muted-foreground",
+              )}
+            >
+              {i === 0 ? "👑" : i + 1}
+            </span>
+            <span className="min-w-0">
+              <Link to="/oyuncu/$id" params={{ id: p.id }} className="block truncate font-semibold hover:text-primary">
+                {p.name}
+              </Link>
+              <span className="text-xs text-muted-foreground">Bu hafta {p.won} kupon tuttu</span>
+            </span>
+          </span>
+          <span className={cn("shrink-0 font-bold tabular-nums", p.net >= 0 ? "text-gem" : "text-destructive")}>
+            {p.net >= 0 ? "+" : "−"}
+            {formatPoints(Math.abs(p.net))}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
