@@ -76,7 +76,7 @@ export type Board = {
   teams: TeamDTO[];
   matches: MatchDTO[];
   coupons: CouponDTO[];
-  leaderboard: { id: string; name: string; balance: number }[];
+  leaderboard: { id: string; name: string; balance: number; settled: number; won: number }[];
 };
 
 function sessionConfig() {
@@ -195,7 +195,7 @@ function toCoupon(c: CouponRow): CouponDTO {
 
 async function loadBoard(viewer: Viewer): Promise<Board> {
   const db = await admin();
-  const [teamsRes, matchesRes, couponsRes, playersRes] = await Promise.all([
+  const [teamsRes, matchesRes, couponsRes, playersRes, statsRes] = await Promise.all([
     db.from("teams").select("id, name, logo").order("name"),
     db
       .from("matches")
@@ -213,9 +213,18 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       .eq("is_admin", false)
       .order("balance", { ascending: false })
       .limit(50),
+    // Sonuçlanmış kuponlar: Puan Durumu istatistikleri için.
+    db.from("coupons").select("player_id, status").in("status", ["won", "lost"]).limit(10000),
   ]);
-  for (const res of [teamsRes, matchesRes, couponsRes, playersRes]) {
+  for (const res of [teamsRes, matchesRes, couponsRes, playersRes, statsRes]) {
     if (res.error) throw new Error(res.error.message);
+  }
+  const stats = new Map<string, { settled: number; won: number }>();
+  for (const c of statsRes.data ?? []) {
+    const st = stats.get(c.player_id) ?? { settled: 0, won: 0 };
+    st.settled += 1;
+    if (c.status === "won") st.won += 1;
+    stats.set(c.player_id, st);
   }
   return {
     viewer,
@@ -241,6 +250,8 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       id: p.id,
       name: p.name,
       balance: Number(p.balance),
+      settled: stats.get(p.id)?.settled ?? 0,
+      won: stats.get(p.id)?.won ?? 0,
     })),
   };
 }
