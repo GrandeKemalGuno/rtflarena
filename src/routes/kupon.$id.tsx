@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
 import { CouponCard } from "@/components/coupon-card";
 import { SiteHeader } from "@/components/site-header";
@@ -23,6 +23,15 @@ export const Route = createFileRoute("/kupon/$id")({
 
 function SharedCouponPage() {
   const { viewer, coupon, playerName } = Route.useLoaderData();
+  const navigate = useNavigate();
+  const isOwn = coupon && playerName === viewer.name;
+
+  function playToo() {
+    if (!coupon) return;
+    const picks = coupon.selections.filter((s) => s.matchId).map((s) => ({ matchId: s.matchId, key: s.marketKey }));
+    sessionStorage.setItem("rtfl-import-slip", JSON.stringify(picks));
+    void navigate({ to: "/" });
+  }
   return (
     <div className="min-h-screen pb-10">
       <SiteHeader viewer={viewer} />
@@ -40,9 +49,15 @@ function SharedCouponPage() {
         ) : (
           <p className="match-card p-8 text-center text-muted-foreground">Bu kupon bulunamadı.</p>
         )}
-        <Button asChild className="w-full">
-          <Link to="/">Sen de tahmin yap</Link>
-        </Button>
+        {coupon && !isOwn && !viewer.isAdmin ? (
+          <Button size="lg" className="w-full" onClick={playToo}>
+            🎫 Bu kuponu sen de oyna
+          </Button>
+        ) : (
+          <Button asChild className="w-full">
+            <Link to="/">Maçlara git</Link>
+          </Button>
+        )}
       </main>
     </div>
   );
