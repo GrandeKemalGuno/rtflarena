@@ -35,6 +35,8 @@ function LeaderboardPage() {
         {board.leaderboard.length === 0 ? (
           <p className="match-card p-8 text-center text-muted-foreground">Henüz kayıt olan yok.</p>
         ) : (
+          <>
+          {board.leaderboard.length >= 3 && <Podium top={board.leaderboard.slice(0, 3)} />}
           <ol className="match-card overflow-hidden">
             {board.leaderboard.map((p, i) => {
               const rate = p.settled > 0 ? Math.round((p.won / p.settled) * 100) : null;
@@ -89,8 +91,38 @@ function LeaderboardPage() {
               );
             })}
           </ol>
+          </>
         )}
       </main>
     </div>
+  );
+}
+
+type Entry = { id: string; name: string; balance: number };
+const PODIUM = [
+  { place: 2, height: "h-20", ring: "border-slate-300/70 text-slate-200", bar: "from-slate-300/30" },
+  { place: 1, height: "h-28", ring: "border-accent text-accent shadow-gold", bar: "from-accent/40" },
+  { place: 3, height: "h-14", ring: "border-orange-400/70 text-orange-300", bar: "from-orange-400/30" },
+];
+
+function Podium({ top }: { top: Entry[] }) {
+  return (
+    <section aria-label="İlk üç" className="match-card grid grid-cols-3 items-end gap-3 px-4 pt-6">
+      {PODIUM.map(({ place, height, ring, bar }) => {
+        const p = top[place - 1];
+        if (!p) return null;
+        return (
+          <div key={p.id} className="flex min-w-0 flex-col items-center gap-2 text-center">
+            {place === 1 && <span aria-hidden className="text-2xl">👑</span>}
+            <span className={cn("grid size-12 place-items-center rounded-full border-2 bg-secondary font-display text-lg", ring)}>
+              {place}
+            </span>
+            <span className="w-full truncate text-sm font-semibold">{p.name}</span>
+            <span className="text-xs font-bold text-accent tabular-nums">{formatPoints(p.balance)}</span>
+            <div className={cn("w-full rounded-t-xl bg-gradient-to-t to-transparent", height, bar)} />
+          </div>
+        );
+      })}
+    </section>
   );
 }
