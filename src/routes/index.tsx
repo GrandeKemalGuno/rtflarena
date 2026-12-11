@@ -4,6 +4,17 @@ import { Star, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
 import { SiteHeader } from "@/components/site-header";
 import { TeamLogo } from "@/components/team-logo";
 import { Button } from "@/components/ui/button";
@@ -126,7 +137,10 @@ function HomePage() {
     });
   }
 
-  async function submit() {
+  const [confirming, setConfirming] = useState(false);
+
+  /** Önce kontrol eder, sonra onay penceresini açar. */
+  function askConfirm() {
     if (picks.length === 0) return;
     if (stakeValue < 1) {
       toast.error("Kullanmak istediğin puanı tam sayı olarak gir.");
@@ -136,6 +150,11 @@ function HomePage() {
       toast.error("Puanın yetmiyor.");
       return;
     }
+    setConfirming(true);
+  }
+
+  async function submit() {
+    setConfirming(false);
     setBusy(true);
     try {
       const res = await place({
@@ -308,6 +327,30 @@ function HomePage() {
                   value={stake}
                   onChange={(e) => setStake(e.target.value)}
                 />
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[50, 100, 500].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setStake(String(v))}
+                      className={cn(
+                        "rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors",
+                        stakeValue === v
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border bg-secondary hover:border-primary/60",
+                      )}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setStake(String(Math.floor(board.viewer.balance)))}
+                    className="rounded-lg border border-accent/50 bg-accent/10 px-2 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/20"
+                  >
+                    Hepsi
+                  </button>
+                </div>
               </div>
               <dl className="space-y-1 text-sm">
                 <div className="flex justify-between">
@@ -321,9 +364,49 @@ function HomePage() {
                   </dd>
                 </div>
               </dl>
-              <Button className="w-full" size="lg" disabled={busy || picks.length === 0} onClick={submit}>
+              <Button className="w-full" size="lg" disabled={busy || picks.length === 0} onClick={askConfirm}>
                 {busy ? "Gönderiliyor…" : "Tahmini Gönder"}
               </Button>
+              <Link to="/nasil-oynanir" className="block text-center text-xs text-muted-foreground hover:text-primary">
+                Nasıl oynanır?
+              </Link>
+              <AlertDialog open={confirming} onOpenChange={setConfirming}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Tahmini gönderiyor musun?</AlertDialogTitle>
+                    <AlertDialogDescription>Gönderilen tahmin geri alınamaz.</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <ul className="space-y-1.5 text-sm">
+                    {picks.map((p) => (
+                      <li key={p.match.id} className="flex justify-between gap-2 rounded-lg bg-secondary px-3 py-2">
+                        <span className="min-w-0 truncate">
+                          {teams.get(p.match.homeTeamId)?.name} – {teams.get(p.match.awayTeamId)?.name}
+                          <span className="text-muted-foreground"> · {optionLabel(p.key, p.match.extras)}</span>
+                        </span>
+                        <span className="shrink-0 font-semibold">{formatOdd(p.odd)}x</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <dl className="grid grid-cols-3 gap-2 text-center text-sm">
+                    <div className="rounded-lg bg-secondary p-2">
+                      <dt className="text-xs text-muted-foreground">Puan</dt>
+                      <dd className="font-bold">{formatPoints(stakeValue)}</dd>
+                    </div>
+                    <div className="rounded-lg bg-secondary p-2">
+                      <dt className="text-xs text-muted-foreground">Çarpan</dt>
+                      <dd className="font-bold">{formatOdd(totalOdds(odds))}x</dd>
+                    </div>
+                    <div className="rounded-lg bg-secondary p-2">
+                      <dt className="text-xs text-muted-foreground">Kazanç</dt>
+                      <dd className="font-bold text-accent">{formatPoints(potentialWin(stakeValue, odds))}</dd>
+                    </div>
+                  </dl>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Vazgeç</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void submit()}>Evet, gönder</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </div>
           </section>
           )}
