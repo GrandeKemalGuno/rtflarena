@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Star, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -106,7 +106,8 @@ function HomePage() {
   useEffect(() => {
     setTicking(true);
     setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    // Sayfanın geneli 15 saniyede bir güncellenir; saniye sayacı her kartın kendi içinde döner.
+    const id = window.setInterval(() => setNow(Date.now()), 15000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -155,14 +156,14 @@ function HomePage() {
   const odds = picks.map((p) => p.odd);
   const stakeValue = /^\d+$/.test(stake.trim()) ? Number(stake.trim()) : 0;
 
-  function toggle(matchId: string, key: string) {
+  const toggle = useCallback((matchId: string, key: string) => {
     setSlip((prev) => {
       const next = { ...prev };
       if (next[matchId] === key) delete next[matchId];
       else next[matchId] = key;
       return next;
     });
-  }
+  }, []);
 
   const [confirming, setConfirming] = useState(false);
 
@@ -282,13 +283,13 @@ function HomePage() {
                 away={teams.get(m.awayTeamId)}
                 open={isOpen(m, now)}
                 canPick={!isAdmin}
-                picks={board.picks[m.id] ?? {}}
-                winners={board.winners[m.id] ?? []}
-                revealed={board.revealed[m.id] ?? []}
+                picks={board.picks[m.id] ?? NO_PICKS}
+                winners={board.winners[m.id] ?? NO_NAMES}
+                revealed={board.revealed[m.id] ?? NO_REVEALED}
                 now={now}
-                countdown={ticking ? countdownParts(m.kickoff, now) : null}
+                live={ticking}
                 selected={slip[m.id]}
-                onPick={(key) => toggle(m.id, key)}
+                onPick={toggle}
               />
             ))
           )}
@@ -464,7 +465,33 @@ function HomePage() {
   );
 }
 
-function MatchCard({
+const NO_PICKS: Record<string, number> = {};
+const NO_NAMES: string[] = [];
+const NO_REVEALED: { name: string; key: string; label: string | null }[] = [];
+
+/** Kendi içinde saniyede bir güncellenen geri sayım; sayfanın tamamını yeniden çizdirmez. */
+function LiveCountdown({ kickoff }: { kickoff: string }) {
+  const [t, setT] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setT(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const countdown = countdownParts(kickoff, t);
+  if (!countdown) return <span className="font-display text-2xl text-muted-foreground">VS</span>;
+  return (
+    <div role="timer" aria-label="Maça kalan süre" className="flex flex-col items-center gap-1.5">
+      <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">Başlamasına</span>
+      <div className="flex gap-1 sm:gap-1.5">
+        {countdown.days > 0 && <TimeBox value={countdown.days} unit="gün" />}
+        <TimeBox value={countdown.hours} unit="sa" />
+        <TimeBox value={countdown.minutes} unit="dk" />
+        <TimeBox value={countdown.seconds} unit="sn" />
+      </div>
+    </div>
+  );
+}
+
+const MatchCard = memo(function MatchCard({
   match,
   home,
   away,
@@ -474,7 +501,7 @@ function MatchCard({
   winners,
   revealed,
   now,
-  countdown,
+  live,
   selected,
   onPick,
 }: {
@@ -487,9 +514,9 @@ function MatchCard({
   winners: string[];
   revealed: { name: string; key: string; label: string | null }[];
   now: number;
-  countdown: ReturnType<typeof countdownParts>;
+  live: boolean;
   selected: string | undefined;
-  onPick: (key: string) => void;
+  onPick: (matchId: string, key: string) => void;
 }) {
   const finished = match.homeScore !== null && match.awayScore !== null;
   const groups = [...MARKET_GROUPS, ...match.extras].filter((g) => g.options.some((o) => match.odds[o.key] !== undefined));
@@ -537,18 +564,8 @@ function MatchCard({
             <span className="rounded-2xl border border-border bg-secondary px-4 py-2 font-display text-3xl tabular-nums sm:text-4xl">
               {match.homeScore}<span className="px-1 text-muted-foreground">:</span>{match.awayScore}
             </span>
-          ) : countdown ? (
-            <div role="timer" aria-label="Maça kalan süre" className="flex flex-col items-center gap-1.5">
-              <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-                Başlamasına
-              </span>
-              <div className="flex gap-1 sm:gap-1.5">
-                {countdown.days > 0 && <TimeBox value={countdown.days} unit="gün" />}
-                <TimeBox value={countdown.hours} unit="sa" />
-                <TimeBox value={countdown.minutes} unit="dk" />
-                <TimeBox value={countdown.seconds} unit="sn" />
-              </div>
-            </div>
+          ) : live ? (
+            <LiveCountdown kickoff={match.kickoff} />
           ) : (
             <span className="font-display text-2xl text-muted-foreground">VS</span>
           )}
@@ -575,7 +592,7 @@ function MatchCard({
                       type="button"
                       disabled={!open || !canPick || odd === undefined}
                       aria-pressed={active}
-                      onClick={() => onPick(o.key)}
+                      onClick={() => onPick(match.id, o.key)}
                       className={cn(
                         "flex min-w-16 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50",
                         active
@@ -626,7 +643,7 @@ function MatchCard({
       )}
     </article>
   );
-}
+});
 
 function TeamSide({ team, favorite }: { team: TeamDTO | undefined; favorite: boolean }) {
   return (
