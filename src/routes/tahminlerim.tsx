@@ -4,6 +4,7 @@ import { CouponCard } from "@/components/coupon-card";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { getBoard } from "@/lib/bet.functions";
+import { formatOdd, formatPoints } from "@/lib/format";
 
 export const Route = createFileRoute("/tahminlerim")({
   loader: () => getBoard(),
@@ -25,20 +26,36 @@ function MyCouponsPage() {
   const board = Route.useLoaderData();
   const pending = board.coupons.filter((c) => c.status === "pending");
   const done = board.coupons.filter((c) => c.status !== "pending");
+  const settled = done.filter((c) => c.status === "won" || c.status === "lost");
+  const won = settled.filter((c) => c.status === "won");
+  const net = settled.reduce((sum, c) => sum + (c.status === "won" ? c.payout : 0) - c.stake, 0);
+  const best = won.reduce((max, c) => Math.max(max, c.totalOdds), 0);
 
   return (
     <div className="min-h-screen pb-10">
       <SiteHeader viewer={board.viewer} />
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
         <div className="flex items-center gap-3">
-          <h1 className="text-2xl text-accent">Tahminlerim</h1>
-          <span className="h-px flex-1 bg-gradient-to-r from-accent/60 to-transparent" />
+          <h1 className="text-2xl text-foreground">Tahminlerim</h1>
+          <span className="h-px flex-1 bg-gradient-to-r from-primary/60 to-transparent" />
           {board.coupons.length > 0 && (
             <span className="rounded-full border border-accent/40 px-2.5 py-0.5 text-xs font-semibold text-accent">
               {board.coupons.length} tahmin
             </span>
           )}
         </div>
+        {settled.length > 0 && (
+          <section aria-label="Karnem" className="match-card grid grid-cols-2 gap-px overflow-hidden sm:grid-cols-4">
+            <Stat label="İsabet" value={`%${Math.round((won.length / settled.length) * 100)}`} hint={`${won.length}/${settled.length} kupon`} />
+            <Stat
+              label="Net kazanç"
+              value={`${net >= 0 ? "+" : "−"}${formatPoints(Math.abs(net))}`}
+              tone={net >= 0 ? "text-gem" : "text-destructive"}
+            />
+            <Stat label="En yüksek oran" value={best > 0 ? `${formatOdd(best)}x` : "—"} tone="text-accent" />
+            <Stat label="Bakiye" value={formatPoints(board.viewer.balance)} hint="puan" />
+          </section>
+        )}
         {board.coupons.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border p-8 text-center">
             <p className="text-muted-foreground">Henüz tahmin göndermedin.</p>
@@ -55,7 +72,7 @@ function MyCouponsPage() {
                 </h2>
                 <ul className="grid gap-3 sm:grid-cols-2">
                   {pending.map((c) => (
-                    <CouponCard key={c.id} coupon={c} />
+                    <CouponCard key={c.id} coupon={c} shareable />
                   ))}
                 </ul>
               </section>
@@ -67,7 +84,7 @@ function MyCouponsPage() {
                 </h2>
                 <ul className="grid gap-3 sm:grid-cols-2">
                   {done.map((c) => (
-                    <CouponCard key={c.id} coupon={c} />
+                    <CouponCard key={c.id} coupon={c} shareable />
                   ))}
                 </ul>
               </section>
@@ -75,6 +92,16 @@ function MyCouponsPage() {
           </>
         )}
       </main>
+    </div>
+  );
+}
+
+function Stat({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: string }) {
+  return (
+    <div className="bg-background/30 p-4">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className={`font-display text-xl tabular-nums ${tone ?? ""}`}>{value}</p>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
