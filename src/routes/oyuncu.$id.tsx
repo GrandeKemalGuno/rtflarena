@@ -1,8 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { Camera } from "lucide-react";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { AvatarImage } from "@/components/avatar-image";
 
 import { CouponCard } from "@/components/coupon-card";
 import { SiteHeader } from "@/components/site-header";
-import { getPlayerProfile } from "@/lib/bet.functions";
+import { getPlayerProfile, uploadAvatar } from "@/lib/bet.functions";
 import { formatOdd, formatPoints } from "@/lib/format";
 
 export const Route = createFileRoute("/oyuncu/$id")({
@@ -23,6 +29,31 @@ export const Route = createFileRoute("/oyuncu/$id")({
 
 function ProfilePage() {
   const { viewer, profile } = Route.useLoaderData();
+  const upload = useServerFn(uploadAvatar);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [version, setVersion] = useState<number | undefined>();
+  const [busy, setBusy] = useState(false);
+  const isSelf = profile?.id === viewer.id;
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const image = await shrinkImage(file);
+      const res = await upload({ data: { image } });
+      if (res.ok) {
+        setVersion(Date.now());
+        toast.success("Profil fotoğrafın güncellendi.");
+      } else {
+        toast.error(res.error);
+      }
+    } catch {
+      toast.error("Bu dosya açılamadı, başka bir fotoğraf dene.");
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
   return (
     <div className="min-h-screen pb-10">
       <SiteHeader viewer={viewer} />
@@ -32,9 +63,29 @@ function ProfilePage() {
         ) : (
           <>
             <section className="match-card flex flex-wrap items-center gap-4 p-5">
-              <span className="grid size-16 place-items-center rounded-full bg-gradient-to-br from-primary to-chart-3 font-display text-2xl text-primary-foreground">
-                {profile.name.slice(0, 1).toUpperCase()}
-              </span>
+              <div className="relative">
+                <AvatarImage id={profile.id} name={profile.name} version={version} className="size-20 text-3xl" />
+                {isSelf && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => fileRef.current?.click()}
+                      aria-label="Profil fotoğrafını değiştir"
+                      className="absolute -right-1 -bottom-1 grid size-8 place-items-center rounded-full border border-border bg-primary text-primary-foreground shadow disabled:opacity-60"
+                    >
+                      <Camera className="size-4" />
+                    </button>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => void onFile(e.target.files?.[0])}
+                    />
+                  </>
+                )}
+              </div>
               <div className="min-w-0 flex-1">
                 <h1 className="truncate text-2xl">{profile.name}</h1>
                 {profile.badges.length > 0 ? (
@@ -97,4 +148,16 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
+}
+
+/** Fotoğrafı ortadan kare kırpıp 256 piksele küçültür (webp). */
+async function shrinkImage(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("canvas");
+  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
+  return canvas.toDataURL("image/webp", 0.85);
 }
