@@ -94,7 +94,7 @@ export type Board = {
   teams: TeamDTO[];
   matches: MatchDTO[];
   coupons: CouponDTO[];
-  leaderboard: { id: string; name: string; balance: number; settled: number; won: number; badges: Badge[] }[];
+  leaderboard: { id: string; name: string; balance: number; settled: number; won: number; pending: number; badges: Badge[] }[];
   /** Son 7 günde açılan ve sonuçlanan kuponlara göre net kazanç sıralaması. */
   weekly: { id: string; name: string; net: number; won: number }[];
   /** Başlamış maç id → kimin ne oynadığı. */
@@ -245,7 +245,7 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
     db
       .from("coupons")
       .select("player_id, status, total_odds, stake, payout, created_at")
-      .in("status", ["won", "lost"])
+      .in("status", ["won", "lost", "pending"])
       .order("created_at", { ascending: false })
       .limit(10000),
     db.from("coupon_selections").select("match_id, market_key").not("match_id", "is", null).limit(20000),
@@ -268,7 +268,12 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
   const stats = new Map<string, { settled: number; won: number; rows: StatRow[] }>();
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const weeklyNet = new Map<string, { net: number; won: number }>();
+  const pendingCount = new Map<string, number>();
   for (const c of (statsRes.data ?? []) as StatRow[]) {
+    if (c.status === "pending") {
+      pendingCount.set(c.player_id, (pendingCount.get(c.player_id) ?? 0) + 1);
+      continue;
+    }
     const st = stats.get(c.player_id) ?? { settled: 0, won: 0, rows: [] };
     st.settled += 1;
     if (c.status === "won") st.won += 1;
@@ -338,6 +343,7 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       balance: Number(p.balance),
       settled: stats.get(p.id)?.settled ?? 0,
       won: stats.get(p.id)?.won ?? 0,
+      pending: pendingCount.get(p.id) ?? 0,
       badges: computeBadges(stats.get(p.id)?.rows ?? [], Number(p.balance)),
     })),
   };
@@ -623,7 +629,7 @@ export const getArchive = createServerFn({ method: "GET" }).handler(async () => 
     db
       .from("archived_matches")
       .select("id, home_team_id, away_team_id, home_name, away_name, league, kickoff, home_score, away_score, cancelled, deleted_at")
-      .order("deleted_at", { ascending: false })
+      .order("kickoff", { ascending: false })
       .limit(200),
     db.from("teams").select("id, logo"),
   ]);
@@ -782,6 +788,47 @@ export const deleteTeam = createServerFn({ method: "POST" })
     }
     const { error } = await db.from("teams").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });
+
+/** Yönetici arşive geçmiş bir maç ekler (takımlar, tarih ve skor seçilerek). */
+export const addArchivedMatch = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z
+      .object({
+        homeTeamId: z.string().uuid(),
+        awayTeamId: z.string().uuid(),
+        league: z.string().trim().max(60),
+        kickoff: z.string().datetime(),
+        homeScore: z.number().int().min(0).max(99).nullable(),
+        awayScore: z.number().int().min(0).max(99).nullable(),
+      })
+      .refine((d) => d.homeTeamId !== d.awayTeamId, "Takımlar farklı olmalı")
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const { data: teams, error: tErr } = await db
+      .from("teams")
+      .select("id, name")
+      .in("id", [data.homeTeamId, data.awayTeamId]);
+    if (tErr) throw new Error(tErr.message);
+    const name = (id: string) => teams?.find((t) => t.id === id)?.name;
+    const homeName = name(data.homeTeamId);
+    const awayName = name(data.awayTeamId);
+    if (!homeName || !awayName) return { ok: false as const, error: "Takım bulunamadı." };
+    const { error } = await db.from("archived_matches").insert({
+      home_team_id: data.homeTeamId,
+      away_team_id: data.awayTeamId,
+      home_name: homeName,
+      away_name: awayName,
+      league: data.league,
+      kickoff: data.kickoff,
+      home_score: data.homeScore,
+      away_score: data.awayScore,
+    });
+    if (error) return { ok: false as const, error: "Maç arşive eklenemedi." };
     return { ok: true as const };
   });
 
