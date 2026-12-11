@@ -57,7 +57,7 @@ function MyCouponsPage() {
           </section>
         )}
         {board.coupons.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-8 text-center">
+          <div className="match-card p-8 text-center">
             <p className="text-muted-foreground">Henüz tahmin göndermedin.</p>
             <Button asChild className="mt-4">
               <Link to="/">Maçlara git</Link>
