@@ -437,6 +437,77 @@ export const uploadAvatar = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/* ---------------- Günlük şans çarkı ---------------- */
+
+/** Çarktaki dilimler (sırası çizimle aynı) ve gelme olasılıkları. */
+export const WHEEL_PRIZES = [10, 50, 25, 250, 75, 500, 100, 1000] as const;
+const WHEEL_WEIGHTS = [26, 18, 24, 6, 12, 2.5, 10, 0.5];
+const TR_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+/** Türkiye saatine göre bugünün anahtarı (gece 00:00'da yenilenir). */
+function spinDay(now = Date.now()): string {
+  return new Date(now + TR_OFFSET_MS).toISOString().slice(0, 10);
+}
+function nextSpinReset(now = Date.now()): string {
+  const tr = new Date(now + TR_OFFSET_MS);
+  const midnightTr = Date.UTC(tr.getUTCFullYear(), tr.getUTCMonth(), tr.getUTCDate() + 1);
+  return new Date(midnightTr - TR_OFFSET_MS).toISOString();
+}
+async function ensureSpinBucket(db: Awaited<ReturnType<typeof admin>>) {
+  const bucket = await db.storage.getBucket("spins");
+  if (bucket.error) {
+    const created = await db.storage.createBucket("spins", { public: false });
+    if (created.error && !/exist/i.test(created.error.message)) throw new Error("Çark hazırlanamadı.");
+  }
+}
+
+export const getSpinStatus = createServerFn({ method: "GET" }).handler(async () => {
+  const viewer = await requireViewer();
+  const db = await admin();
+  const day = spinDay();
+  await ensureSpinBucket(db);
+  const { data } = await db.storage.from("spins").list(day, { search: viewer.id, limit: 1 });
+  let prize: number | null = null;
+  if (data && data.length > 0) {
+    const file = await db.storage.from("spins").download(`${day}/${viewer.id}.json`);
+    if (file.data) {
+      try {
+        prize = Number((JSON.parse(await file.data.text()) as { prize: number }).prize) || null;
+      } catch {
+        prize = null;
+      }
+    }
+  }
+  return { viewer, spun: !!data && data.length > 0, prize, nextReset: nextSpinReset() };
+});
+
+export const spinWheel = createServerFn({ method: "POST" }).handler(async () => {
+  const viewer = await requireViewer();
+  if (viewer.isAdmin) return { ok: false as const, error: "Yöneticiler çark çeviremez." };
+  const db = await admin();
+  await ensureSpinBucket(db);
+  // Ödül sunucuda seçilir; tarayıcıdan değiştirilemez.
+  const total = WHEEL_WEIGHTS.reduce((a, b) => a + b, 0);
+  let roll = Math.random() * total;
+  let index = 0;
+  for (; index < WHEEL_WEIGHTS.length - 1; index++) {
+    roll -= WHEEL_WEIGHTS[index] ?? 0;
+    if (roll < 0) break;
+  }
+  const prize = WHEEL_PRIZES[index] ?? 10;
+  // Aynı gün için dosya zaten varsa yükleme reddedilir: iki kez çevrilemez.
+  const claim = await db.storage
+    .from("spins")
+    .upload(`${spinDay()}/${viewer.id}.json`, JSON.stringify({ prize, at: new Date().toISOString() }), {
+      contentType: "application/json",
+      upsert: false,
+    });
+  if (claim.error) return { ok: false as const, error: "Bugün çarkı zaten çevirdin. Yarın tekrar gel!" };
+  const { data: balance, error } = await db.rpc("add_points", { p_player: viewer.id, p_amount: prize });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, index, prize, balance: Number(balance), nextReset: nextSpinReset() };
+});
+
 /** Paylaşılan kupon linki: giriş yapmış her üye görebilir. */
 export const getSharedCoupon = createServerFn({ method: "GET" })
   .inputValidator((data) => z.object({ id: z.string().uuid() }).parse(data))
