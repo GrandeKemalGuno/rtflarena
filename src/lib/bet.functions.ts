@@ -38,6 +38,23 @@ export type MatchDTO = {
   cancelled: boolean;
 };
 export type CouponStatus = "pending" | "won" | "lost" | "void";
+export type Badge = { icon: string; label: string };
+type StatRow = { player_id: string; status: string; total_odds: number; stake: number; payout: number; created_at: string };
+
+/** Mevcut verilerden hesaplanan başarı rozetleri. */
+function computeBadges(rows: StatRow[], balance: number): Badge[] {
+  const badges: Badge[] = [];
+  let streak = 0;
+  for (const r of rows) {
+    if (r.status !== "won") break;
+    streak += 1;
+  }
+  if (streak >= 3) badges.push({ icon: "🔥", label: `${streak} kupon üst üste tuttu` });
+  const bestOdd = rows.reduce((m, r) => (r.status === "won" ? Math.max(m, Number(r.total_odds)) : m), 0);
+  if (bestOdd >= 10) badges.push({ icon: "🎯", label: `${bestOdd.toFixed(2)}x oran tutturdu` });
+  if (balance >= 10000) badges.push({ icon: "💎", label: "10.000 puanı geçti" });
+  return badges;
+}
 export type CouponDTO = {
   id: string;
   stake: number;
@@ -76,7 +93,11 @@ export type Board = {
   teams: TeamDTO[];
   matches: MatchDTO[];
   coupons: CouponDTO[];
-  leaderboard: { id: string; name: string; balance: number; settled: number; won: number }[];
+  leaderboard: { id: string; name: string; balance: number; settled: number; won: number; badges: Badge[] }[];
+  /** Son 7 günde açılan ve sonuçlanan kuponlara göre net kazanç sıralaması. */
+  weekly: { id: string; name: string; net: number; won: number }[];
+  /** Biten maç id → o maçta tutturan oyuncuların isimleri. */
+  winners: Record<string, string[]>;
   /** Maç id → seçenek → kaç kuponda oynandığı. */
   picks: Record<string, Record<string, number>>;
 };
@@ -169,11 +190,12 @@ type CouponRow = {
     home_name: string;
     away_name: string;
     status: string;
+    match_id?: string | null;
   }[];
 };
 
 const COUPON_COLUMNS =
-  "id, stake, total_odds, status, payout, created_at, coupon_selections(id, market_key, label, odd, home_name, away_name, status)";
+  "id, stake, total_odds, status, payout, created_at, coupon_selections(id, market_key, label, odd, home_name, away_name, status, match_id)";
 
 function toCoupon(c: CouponRow): CouponDTO {
   return {
@@ -197,7 +219,7 @@ function toCoupon(c: CouponRow): CouponDTO {
 
 async function loadBoard(viewer: Viewer): Promise<Board> {
   const db = await admin();
-  const [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes] = await Promise.all([
+  const [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes, winnersRes] = await Promise.all([
     db.from("teams").select("id, name, logo").order("name"),
     db
       .from("matches")
@@ -216,18 +238,51 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       .order("balance", { ascending: false })
       .limit(50),
     // Sonuçlanmış kuponlar: Puan Durumu istatistikleri için.
-    db.from("coupons").select("player_id, status").in("status", ["won", "lost"]).limit(10000),
+    db
+      .from("coupons")
+      .select("player_id, status, total_odds, stake, payout, created_at")
+      .in("status", ["won", "lost"])
+      .order("created_at", { ascending: false })
+      .limit(10000),
     db.from("coupon_selections").select("match_id, market_key").not("match_id", "is", null).limit(20000),
+    db
+      .from("coupon_selections")
+      .select("match_id, coupons(player_id, players(name))")
+      .eq("status", "won")
+      .not("match_id", "is", null)
+      .limit(20000),
   ]);
-  for (const res of [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes]) {
+  for (const res of [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes, winnersRes]) {
     if (res.error) throw new Error(res.error.message);
   }
-  const stats = new Map<string, { settled: number; won: number }>();
-  for (const c of statsRes.data ?? []) {
-    const st = stats.get(c.player_id) ?? { settled: 0, won: 0 };
+  const stats = new Map<string, { settled: number; won: number; rows: StatRow[] }>();
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const weeklyNet = new Map<string, { net: number; won: number }>();
+  for (const c of (statsRes.data ?? []) as StatRow[]) {
+    const st = stats.get(c.player_id) ?? { settled: 0, won: 0, rows: [] };
     st.settled += 1;
     if (c.status === "won") st.won += 1;
+    st.rows.push(c);
     stats.set(c.player_id, st);
+    if (new Date(c.created_at).getTime() >= weekAgo) {
+      const w = weeklyNet.get(c.player_id) ?? { net: 0, won: 0 };
+      w.net += (c.status === "won" ? Number(c.payout) : 0) - Number(c.stake);
+      if (c.status === "won") w.won += 1;
+      weeklyNet.set(c.player_id, w);
+    }
+  }
+  const players = playersRes.data ?? [];
+  const weekly = players
+    .filter((p) => weeklyNet.has(p.id))
+    .map((p) => ({ id: p.id, name: p.name, net: weeklyNet.get(p.id)!.net, won: weeklyNet.get(p.id)!.won }))
+    .sort((a, b) => b.net - a.net);
+  const winners: Record<string, string[]> = {};
+  type WinnerRow = { match_id: string | null; coupons: { player_id: string; players: { name: string } | null } | null };
+  for (const w of (winnersRes.data ?? []) as unknown as WinnerRow[]) {
+    const name = w.coupons?.players?.name;
+    if (!w.match_id || !name) continue;
+    const list = (winners[w.match_id] ??= []);
+    if (!list.includes(name)) list.push(name);
   }
   const picks: Record<string, Record<string, number>> = {};
   for (const s of picksRes.data ?? []) {
@@ -238,6 +293,8 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
   return {
     viewer,
     picks,
+    weekly,
+    winners,
     teams: (teamsRes.data ?? []).map((t) => ({ id: t.id, name: t.name, logo: t.logo })),
     matches: (matchesRes.data ?? []).map((m) => {
       const extras = parseExtras(m.extras);
@@ -256,15 +313,77 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       };
     }),
     coupons: (couponsRes.data ?? []).map(toCoupon),
-    leaderboard: (playersRes.data ?? []).map((p) => ({
+    leaderboard: players.map((p) => ({
       id: p.id,
       name: p.name,
       balance: Number(p.balance),
       settled: stats.get(p.id)?.settled ?? 0,
       won: stats.get(p.id)?.won ?? 0,
+      badges: computeBadges(stats.get(p.id)?.rows ?? [], Number(p.balance)),
     })),
   };
 }
+
+/** Oyuncu profili. Bekleyen kuponlar, maçları başlamadan başkalarına gösterilmez. */
+export const getPlayerProfile = createServerFn({ method: "GET" })
+  .inputValidator((data) => z.object({ id: z.string().uuid() }).parse(data))
+  .handler(async ({ data }) => {
+    const viewer = await requireViewer();
+    const db = await admin();
+    const { data: player, error } = await db
+      .from("players")
+      .select("id, name, balance, is_admin")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!player || player.is_admin) return { viewer, profile: null };
+    const { data: rows, error: cErr } = await db
+      .from("coupons")
+      .select(`${COUPON_COLUMNS}, player_id`)
+      .eq("player_id", data.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (cErr) throw new Error(cErr.message);
+    const all = (rows ?? []) as unknown as (CouponRow & { player_id: string })[];
+    const matchIds = [...new Set(all.flatMap((c) => c.coupon_selections.map((s) => s.match_id ?? null).filter((x): x is string => !!x)))];
+    const kickoffs = new Map<string, number>();
+    if (matchIds.length > 0) {
+      const { data: ms, error: mErr } = await db.from("matches").select("id, kickoff").in("id", matchIds);
+      if (mErr) throw new Error(mErr.message);
+      for (const m of ms ?? []) kickoffs.set(m.id, new Date(m.kickoff).getTime());
+    }
+    const now = Date.now();
+    const isSelf = viewer.id === player.id;
+    let hidden = 0;
+    const coupons: CouponDTO[] = [];
+    for (const c of all) {
+      const started = c.coupon_selections.every((s) => !s.match_id || (kickoffs.get(s.match_id) ?? 0) <= now);
+      if (!isSelf && c.status === "pending" && !started) {
+        hidden += 1;
+        continue;
+      }
+      coupons.push(toCoupon(c));
+    }
+    const settledRows: StatRow[] = all
+      .filter((c) => c.status === "won" || c.status === "lost")
+      .map((c) => ({ player_id: c.player_id, status: c.status, total_odds: c.total_odds, stake: c.stake, payout: c.payout, created_at: c.created_at }));
+    const won = settledRows.filter((r) => r.status === "won");
+    return {
+      viewer,
+      profile: {
+        id: player.id,
+        name: player.name,
+        balance: Number(player.balance),
+        settled: settledRows.length,
+        won: won.length,
+        bestPayout: won.reduce((m, r) => Math.max(m, Number(r.payout)), 0),
+        bestOdd: won.reduce((m, r) => Math.max(m, Number(r.total_odds)), 0),
+        badges: computeBadges(settledRows, Number(player.balance)),
+        coupons,
+        hidden,
+      },
+    };
+  });
 
 /** Paylaşılan kupon linki: giriş yapmış her üye görebilir. */
 export const getSharedCoupon = createServerFn({ method: "GET" })
