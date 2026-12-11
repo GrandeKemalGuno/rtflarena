@@ -50,6 +50,9 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
             <Link to="/arsiv" activeProps={activeTab} className={tabClass}>
               Arşiv
             </Link>
+            <Link to="/cark" activeProps={activeTab} className={tabClass}>
+              🎡 Çark
+            </Link>
             <Link to="/nasil-oynanir" activeProps={activeTab} className={tabClass}>
               Kurallar
             </Link>
