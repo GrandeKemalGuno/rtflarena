@@ -157,6 +157,18 @@
     background-attachment: fixed;
   }
 
+  /* Zemindeki saha dairesinin içinde saydam logo filigranı */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: url("/logo.png") center / 40vmin no-repeat;
+    opacity: 0.06;
+    filter: grayscale(0.3);
+  }
+
   h1,
   h2,
   h3 {
