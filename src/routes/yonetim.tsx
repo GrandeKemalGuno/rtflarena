@@ -70,7 +70,7 @@ const selectClass =
 function StatsPanel({ stats }: { stats: AdminStatsDTO }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <section aria-labelledby="top-match-title" className="rounded-lg border border-border bg-card p-4">
+      <section aria-labelledby="top-match-title" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
         <h2 id="top-match-title" className="text-sm font-semibold text-muted-foreground">
           En çok bahis oynanan maç
         </h2>
@@ -85,7 +85,7 @@ function StatsPanel({ stats }: { stats: AdminStatsDTO }) {
           <p className="mt-2 text-sm text-muted-foreground">Henüz veri yok.</p>
         )}
       </section>
-      <section aria-labelledby="top-coupon-title" className="rounded-lg border border-border bg-card p-4">
+      <section aria-labelledby="top-coupon-title" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
         <h2 id="top-coupon-title" className="text-sm font-semibold text-muted-foreground">
           En yüksek oranlı kazanan kupon
         </h2>
@@ -129,7 +129,7 @@ function AdminPage() {
           <TeamsPanel teams={board.teams} onChange={refresh} />
           <MatchForm teams={board.teams} onChange={refresh} />
         </div>
-        <section aria-labelledby="admin-matches" className="rounded-lg border border-border bg-card p-4">
+        <section aria-labelledby="admin-matches" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
           <h2 id="admin-matches" className="text-xl text-accent">
             Maçlar
           </h2>
@@ -192,7 +192,7 @@ function ArchivePanel({
   }
 
   return (
-    <section aria-labelledby="archive-title" className="rounded-lg border border-border bg-card p-4">
+    <section aria-labelledby="archive-title" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
       <h2 id="archive-title" className="text-xl text-accent">
         Arşiv ({matches.length})
       </h2>
@@ -240,7 +240,7 @@ function ArchivePanel({
 }
 function AdminLoginsPanel({ logins }: { logins: AdminLoginDTO[] }) {
   return (
-    <section aria-labelledby="admin-logins-title" className="rounded-lg border border-border bg-card p-4">
+    <section aria-labelledby="admin-logins-title" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
       <h2 id="admin-logins-title" className="text-xl text-accent">
         Yönetici girişleri
       </h2>
@@ -304,7 +304,7 @@ function MembersPanel({ members, onChange }: { members: MemberDTO[]; onChange: (
   }
 
   return (
-    <section aria-labelledby="members-title" className="rounded-lg border border-border bg-card p-4">
+    <section aria-labelledby="members-title" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
       <h2 id="members-title" className="text-xl text-accent">
         Kayıtlı üyeler ({members.length})
       </h2>
@@ -363,7 +363,7 @@ function CouponsPanel({ coupons }: { coupons: AdminCouponDTO[] }) {
   const shown = member ? coupons.filter((c) => c.playerName === member) : coupons;
 
   return (
-    <section aria-labelledby="all-coupons-title" className="rounded-lg border border-border bg-card p-4">
+    <section aria-labelledby="all-coupons-title" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="all-coupons-title" className="text-xl text-accent">
           Gönderilen tahminler ({shown.length})
@@ -447,7 +447,7 @@ function TeamsPanel({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Pro
   }
 
   return (
-    <section aria-labelledby="teams-title" className="rounded-lg border border-border bg-card p-4">
+    <section aria-labelledby="teams-title" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
       <h2 id="teams-title" className="text-xl text-accent">
         Takımlar
       </h2>
@@ -551,7 +551,7 @@ function MatchForm({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Prom
   }
 
   return (
-    <section aria-labelledby="match-form-title" className="rounded-lg border border-border bg-card p-4">
+    <section aria-labelledby="match-form-title" className="rounded-xl border border-red-400/35 bg-card backdrop-blur-md p-4">
       <h2 id="match-form-title" className="text-xl text-accent">
         Maç ekle
       </h2>
