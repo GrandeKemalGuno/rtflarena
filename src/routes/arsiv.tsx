@@ -39,7 +39,7 @@ function ArchivePage() {
         </div>
         <p className="text-sm text-muted-foreground">Listeden kaldırılan maçlar burada durur.</p>
         {matches.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-8 text-center">
+          <div className="match-card p-8 text-center">
             <p className="text-muted-foreground">Arşivde maç yok.</p>
           </div>
         ) : (
