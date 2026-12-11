@@ -77,6 +77,8 @@ export type Board = {
   matches: MatchDTO[];
   coupons: CouponDTO[];
   leaderboard: { id: string; name: string; balance: number; settled: number; won: number }[];
+  /** Maç id → seçenek → kaç kuponda oynandığı. */
+  picks: Record<string, Record<string, number>>;
 };
 
 function sessionConfig() {
@@ -195,7 +197,7 @@ function toCoupon(c: CouponRow): CouponDTO {
 
 async function loadBoard(viewer: Viewer): Promise<Board> {
   const db = await admin();
-  const [teamsRes, matchesRes, couponsRes, playersRes, statsRes] = await Promise.all([
+  const [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes] = await Promise.all([
     db.from("teams").select("id, name, logo").order("name"),
     db
       .from("matches")
@@ -215,8 +217,9 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       .limit(50),
     // Sonuçlanmış kuponlar: Puan Durumu istatistikleri için.
     db.from("coupons").select("player_id, status").in("status", ["won", "lost"]).limit(10000),
+    db.from("coupon_selections").select("match_id, market_key").not("match_id", "is", null).limit(20000),
   ]);
-  for (const res of [teamsRes, matchesRes, couponsRes, playersRes, statsRes]) {
+  for (const res of [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes]) {
     if (res.error) throw new Error(res.error.message);
   }
   const stats = new Map<string, { settled: number; won: number }>();
@@ -226,8 +229,15 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
     if (c.status === "won") st.won += 1;
     stats.set(c.player_id, st);
   }
+  const picks: Record<string, Record<string, number>> = {};
+  for (const s of picksRes.data ?? []) {
+    if (!s.match_id) continue;
+    const m = (picks[s.match_id] ??= {});
+    m[s.market_key] = (m[s.market_key] ?? 0) + 1;
+  }
   return {
     viewer,
+    picks,
     teams: (teamsRes.data ?? []).map((t) => ({ id: t.id, name: t.name, logo: t.logo })),
     matches: (matchesRes.data ?? []).map((m) => {
       const extras = parseExtras(m.extras);
@@ -255,6 +265,27 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
     })),
   };
 }
+
+/** Paylaşılan kupon linki: giriş yapmış her üye görebilir. */
+export const getSharedCoupon = createServerFn({ method: "GET" })
+  .inputValidator((data) => z.object({ id: z.string().uuid() }).parse(data))
+  .handler(async ({ data }) => {
+    const viewer = await requireViewer();
+    const db = await admin();
+    const { data: row, error } = await db
+      .from("coupons")
+      .select(`${COUPON_COLUMNS}, players(name)`)
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) return { viewer, coupon: null, playerName: null };
+    const player = (row as unknown as { players: { name: string } | null }).players;
+    return {
+      viewer,
+      coupon: toCoupon(row as unknown as CouponRow),
+      playerName: player?.name ?? "Bilinmeyen oyuncu",
+    };
+  });
 
 export const getViewer = createServerFn({ method: "GET" }).handler(async () => readViewer());
 
