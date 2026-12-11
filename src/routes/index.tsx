@@ -236,6 +236,8 @@ function HomePage() {
                 away={teams.get(m.awayTeamId)}
                 open={isOpen(m, now)}
                 canPick={!isAdmin}
+                picks={board.picks[m.id] ?? {}}
+                now={now}
                 countdown={ticking ? countdownParts(m.kickoff, now) : null}
                 selected={slip[m.id]}
                 onPick={(key) => toggle(m.id, key)}
@@ -356,6 +358,8 @@ function MatchCard({
   away,
   open,
   canPick,
+  picks,
+  now,
   countdown,
   selected,
   onPick,
@@ -365,20 +369,33 @@ function MatchCard({
   away: TeamDTO | undefined;
   open: boolean;
   canPick: boolean;
+  picks: Record<string, number>;
+  now: number;
   countdown: ReturnType<typeof countdownParts>;
   selected: string | undefined;
   onPick: (key: string) => void;
 }) {
   const finished = match.homeScore !== null && match.awayScore !== null;
   const groups = [...MARKET_GROUPS, ...match.extras].filter((g) => g.options.some((o) => match.odds[o.key] !== undefined));
+  const minutesLeft = Math.round((new Date(match.kickoff).getTime() - now) / 60000);
+  const soon = open && !match.cancelled && minutesLeft > 0 && minutesLeft <= 60;
   return (
-    <article className={cn("match-card overflow-hidden", selected && "ring-1 ring-primary/60")}>
+    <article
+      className={cn(
+        "match-card overflow-hidden",
+        soon && "ring-1 ring-orange-400/70 shadow-[0_0_30px_-10px_rgb(251_146_60)]",
+        selected && "ring-1 ring-primary/60",
+      )}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 text-xs">
         <span className="truncate font-semibold uppercase tracking-wider text-muted-foreground">
           {match.league || "Maç"}
         </span>
         <span className="flex items-center gap-2 text-muted-foreground">
           {formatKickoff(match.kickoff)}
+          {soon && (
+            <StatusPill className="animate-pulse bg-orange-400/20 text-orange-300">Son {minutesLeft} dk!</StatusPill>
+          )}
           {match.cancelled ? (
             <StatusPill className="bg-destructive/20 text-destructive">İptal</StatusPill>
           ) : finished ? (
@@ -425,7 +442,9 @@ function MatchCard({
 
       {groups.length > 0 && (
         <div className="grid gap-3 border-t border-border bg-background/30 p-4 sm:grid-cols-2">
-          {groups.map((g) => (
+          {groups.map((g) => {
+            const groupTotal = g.options.reduce((sum, o) => sum + (picks[o.key] ?? 0), 0);
+            return (
             <div key={g.id} className={g.id === "ms" ? "sm:col-span-2" : undefined}>
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {g.title}
@@ -451,15 +470,23 @@ function MatchCard({
                       <span className={cn("text-xs", active ? "font-semibold" : "text-muted-foreground")}>
                         {o.label}
                       </span>
-                      <span className="font-bold tabular-nums">
-                        {odd !== undefined ? `${formatOdd(odd)}x` : "—"}
+                      <span className="flex flex-col items-end leading-tight">
+                        <span className="font-bold tabular-nums">
+                          {odd !== undefined ? `${formatOdd(odd)}x` : "—"}
+                        </span>
+                        {groupTotal > 0 && (
+                          <span className={cn("text-[10px] tabular-nums", active ? "opacity-80" : "text-muted-foreground")}>
+                            %{Math.round(((picks[o.key] ?? 0) / groupTotal) * 100)} oynadı
+                          </span>
+                        )}
                       </span>
                     </button>
                   );
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </article>
