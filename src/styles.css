@@ -148,13 +148,20 @@
     color: var(--color-foreground);
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
-    /* İki stadyum ışığı + zeminde çok hafif saha çizgisi */
+  }
+
+  /* Işıklar sabit bir katmanda: kaydırırken yeniden çizilmez (akıcı kaydırma) */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
     background-image:
       radial-gradient(ellipse 60% 50% at 12% 0%, color-mix(in oklab, var(--glow-cyan) 38%, transparent), transparent 70%),
       radial-gradient(ellipse 55% 45% at 92% 18%, color-mix(in oklab, var(--glow-violet) 40%, transparent), transparent 70%),
       radial-gradient(ellipse 70% 40% at 50% 110%, color-mix(in oklab, var(--glow-cyan) 16%, transparent), transparent 70%),
       radial-gradient(circle at 50% 50%, transparent 0 22vmin, color-mix(in oklab, white 4%, transparent) 22vmin calc(22vmin + 1px), transparent calc(22vmin + 1px));
-    background-attachment: fixed;
   }
 
   /* Zemindeki saha dairesinin içinde saydam logo filigranı */
@@ -179,7 +186,6 @@
   }
 
   /* shadcn kartlarını ve açılır pencereleri buzlu cama çevir */
-  [data-slot="card"],
   [data-slot="dialog-content"],
   [data-slot="popover-content"],
   [data-slot="dropdown-menu-content"],
@@ -194,7 +200,6 @@
   [data-slot="select-trigger"],
   [data-slot="textarea"] {
     background-color: oklch(1 0 0 / 0.04);
-    backdrop-filter: blur(8px);
   }
 
   [data-slot="button"] {
@@ -255,8 +260,6 @@
     radial-gradient(ellipse 80% 60% at 0% 0%, oklch(0.6 0.2 25 / 0.25), transparent 70%);
   border: 1px solid oklch(0.7 0.18 25 / 0.35);
   border-radius: var(--radius-xl);
-  backdrop-filter: blur(var(--glass-blur)) saturate(150%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
   box-shadow:
     var(--glass-edge),
     0 24px 50px -28px oklch(0 0 0 / 0.85);
