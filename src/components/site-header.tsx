@@ -27,9 +27,7 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
       <header className="sticky top-0 z-40 border-b border-border bg-background/60 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
           <Link to="/" aria-label="RTFL Arena ana sayfa" className="flex items-center gap-2 font-display text-lg tracking-wide">
-            <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-primary to-chart-3 text-sm text-primary-foreground shadow-[0_0_20px_-4px_var(--primary)]">
-              R
-            </span>
+            <img src="/logo.png" alt="" width={36} height={36} className="size-9 drop-shadow-[0_0_10px_rgba(255,40,40,0.35)]" />
             <span>
               RTFL{" "}
               <span className="bg-gradient-to-r from-primary to-chart-3 bg-clip-text text-transparent">ARENA</span>
