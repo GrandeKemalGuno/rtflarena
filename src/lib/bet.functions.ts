@@ -70,6 +70,7 @@ export type CouponDTO = {
     homeName: string;
     awayName: string;
     status: CouponStatus;
+    matchId: string | null;
   }[];
 };
 export type AdminCouponDTO = CouponDTO & { playerName: string };
@@ -96,6 +97,8 @@ export type Board = {
   leaderboard: { id: string; name: string; balance: number; settled: number; won: number; badges: Badge[] }[];
   /** Son 7 günde açılan ve sonuçlanan kuponlara göre net kazanç sıralaması. */
   weekly: { id: string; name: string; net: number; won: number }[];
+  /** Başlamış maç id → kimin ne oynadığı. */
+  revealed: Record<string, { name: string; key: string; label: string | null }[]>;
   /** Biten maç id → o maçta tutturan oyuncuların isimleri. */
   winners: Record<string, string[]>;
   /** Maç id → seçenek → kaç kuponda oynandığı. */
@@ -213,13 +216,14 @@ function toCoupon(c: CouponRow): CouponDTO {
       homeName: s.home_name,
       awayName: s.away_name,
       status: asStatus(s.status),
+      matchId: s.match_id ?? null,
     })),
   };
 }
 
 async function loadBoard(viewer: Viewer): Promise<Board> {
   const db = await admin();
-  const [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes, winnersRes] = await Promise.all([
+  const [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes, winnersRes, revealRes] = await Promise.all([
     db.from("teams").select("id, name, logo").order("name"),
     db
       .from("matches")
@@ -251,8 +255,14 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
       .eq("status", "won")
       .not("match_id", "is", null)
       .limit(20000),
+    db
+      .from("coupon_selections")
+      .select("match_id, market_key, label, matches!inner(kickoff), coupons(players(name))")
+      .lte("matches.kickoff", new Date().toISOString())
+      .gte("matches.kickoff", new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())
+      .limit(5000),
   ]);
-  for (const res of [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes, winnersRes]) {
+  for (const res of [teamsRes, matchesRes, couponsRes, playersRes, statsRes, picksRes, winnersRes, revealRes]) {
     if (res.error) throw new Error(res.error.message);
   }
   const stats = new Map<string, { settled: number; won: number; rows: StatRow[] }>();
@@ -290,9 +300,18 @@ async function loadBoard(viewer: Viewer): Promise<Board> {
     const m = (picks[s.match_id] ??= {});
     m[s.market_key] = (m[s.market_key] ?? 0) + 1;
   }
+  const revealed: Board["revealed"] = {};
+  type RevealRow = { match_id: string | null; market_key: string; label: string | null; coupons: { players: { name: string } | null } | null };
+  for (const r of (revealRes.data ?? []) as unknown as RevealRow[]) {
+    const name = r.coupons?.players?.name;
+    if (!r.match_id || !name) continue;
+    const list = (revealed[r.match_id] ??= []);
+    if (!list.some((x) => x.name === name && x.key === r.market_key)) list.push({ name, key: r.market_key, label: r.label });
+  }
   return {
     viewer,
     picks,
+    revealed,
     weekly,
     winners,
     teams: (teamsRes.data ?? []).map((t) => ({ id: t.id, name: t.name, logo: t.logo })),
@@ -383,6 +402,33 @@ export const getPlayerProfile = createServerFn({ method: "GET" })
         hidden,
       },
     };
+  });
+
+/** Profil fotoğrafı: depolamaya avatars/<oyuncu id>.webp olarak kaydedilir. */
+export const uploadAvatar = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z.object({ image: z.string().startsWith("data:image/").max(400_000) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const viewer = await requireViewer();
+    const db = await admin();
+    const match = /^data:(image\/(?:webp|png|jpeg));base64,(.+)$/.exec(data.image);
+    const contentType = match?.[1];
+    const b64 = match?.[2];
+    if (!contentType || !b64) return { ok: false as const, error: "Geçersiz resim." };
+    const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    const bucket = await db.storage.getBucket("avatars");
+    if (bucket.error) {
+      const created = await db.storage.createBucket("avatars", { public: true });
+      if (created.error && !/exist/i.test(created.error.message)) {
+        return { ok: false as const, error: "Fotoğraf deposu hazırlanamadı." };
+      }
+    }
+    const { error } = await db.storage
+      .from("avatars")
+      .upload(`${viewer.id}.webp`, bytes, { contentType, upsert: true, cacheControl: "60" });
+    if (error) return { ok: false as const, error: "Fotoğraf yüklenemedi, tekrar dene." };
+    return { ok: true as const };
   });
 
 /** Paylaşılan kupon linki: giriş yapmış her üye görebilir. */
