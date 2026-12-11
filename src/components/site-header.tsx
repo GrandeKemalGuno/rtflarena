@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 
 import banner from "@/assets/rtfl-bet-kadro.png.asset.json";
 import { Gems } from "@/components/gems";
+import { AvatarImage } from "@/components/avatar-image";
 import { Button } from "@/components/ui/button";
 import type { Viewer } from "@/lib/bet.functions";
 import { logout } from "@/lib/bet.functions";
@@ -62,9 +63,19 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
             <p className="rounded-md border border-gem/60 bg-gem/10 px-2.5 py-1 text-sm font-bold">
               <Gems value={viewer.balance} />
             </p>
-            <span className="hidden max-w-32 truncate text-sm text-muted-foreground sm:inline">
-              {viewer.name}
-            </span>
+            {viewer.isAdmin ? (
+              <span className="hidden max-w-32 truncate text-sm text-muted-foreground sm:inline">{viewer.name}</span>
+            ) : (
+              <Link
+                to="/oyuncu/$id"
+                params={{ id: viewer.id }}
+                title="Profilim"
+                className="flex items-center gap-2 rounded-full text-sm text-muted-foreground hover:text-foreground"
+              >
+                <AvatarImage id={viewer.id} name={viewer.name} className="size-8 text-xs" />
+                <span className="hidden max-w-32 truncate sm:inline">{viewer.name}</span>
+              </Link>
+            )}
             <Button variant="ghost" size="sm" onClick={handleLogout}>
               <LogOut /> Çıkış
             </Button>
