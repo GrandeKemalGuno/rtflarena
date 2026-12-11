@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  addArchivedMatch,
   addExtra,
   addMatch,
   addPoints,
@@ -167,7 +168,51 @@ function ArchivePanel({
   onChange: () => Promise<void>;
 }) {
   const remove = useServerFn(deleteArchivedMatch);
+  const add = useServerFn(addArchivedMatch);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  async function onAdd(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const homeTeamId = String(fd.get("home") ?? "");
+    const awayTeamId = String(fd.get("away") ?? "");
+    const kickoffRaw = String(fd.get("kickoff") ?? "");
+    const hs = String(fd.get("homeScore") ?? "").trim();
+    const as = String(fd.get("awayScore") ?? "").trim();
+    if (!homeTeamId || !awayTeamId) { toast.error("İki takımı da seç."); return; }
+    if (homeTeamId === awayTeamId) { toast.error("Takımlar farklı olmalı."); return; }
+    const kickoff = new Date(kickoffRaw);
+    if (!kickoffRaw || Number.isNaN(kickoff.getTime())) { toast.error("Maç tarihini seç."); return; }
+    if ((hs === "") !== (as === "")) { toast.error("Skoru iki takım için de gir ya da ikisini de boş bırak."); return; }
+    const homeScore = hs === "" ? null : Number(hs);
+    const awayScore = as === "" ? null : Number(as);
+    setAdding(true);
+    try {
+      const res = await add({
+        data: {
+          homeTeamId,
+          awayTeamId,
+          league: String(fd.get("league") ?? "").trim(),
+          kickoff: kickoff.toISOString(),
+          homeScore,
+          awayScore,
+        },
+      });
+      if (res.ok) {
+        toast.success("Maç arşive eklendi.");
+        form.reset();
+      } else {
+        toast.error(res.error);
+      }
+      await onChange();
+    } catch {
+      toast.error("Maç arşive eklenemedi.");
+    } finally {
+      setAdding(false);
+    }
+  }
 
   async function onDelete(match: ArchivedMatchDTO) {
     const title = `${match.homeName} – ${match.awayName}`;
@@ -196,6 +241,56 @@ function ArchivePanel({
       <h2 id="archive-title" className="text-xl text-accent">
         Arşiv ({matches.length})
       </h2>
+      <form onSubmit={onAdd} noValidate className="mt-3 space-y-3 rounded-xl border border-border bg-background/30 p-3">
+        <p className="text-sm font-semibold">Arşive maç ekle</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="arc-home">Ev sahibi</Label>
+            <select id="arc-home" name="home" defaultValue="" className="h-9 w-full rounded-lg border border-border bg-secondary px-2 text-sm">
+              <option value="" disabled>
+                Takım seç
+              </option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="arc-away">Deplasman</Label>
+            <select id="arc-away" name="away" defaultValue="" className="h-9 w-full rounded-lg border border-border bg-secondary px-2 text-sm">
+              <option value="" disabled>
+                Takım seç
+              </option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="arc-kickoff">Tarih ve saat</Label>
+            <Input id="arc-kickoff" name="kickoff" type="datetime-local" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="arc-league">Lig (isteğe bağlı)</Label>
+            <Input id="arc-league" name="league" maxLength={60} placeholder="ör. RTFL Season 8" />
+          </div>
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="arc-hs">Skor (boş bırakılırsa "Sonuçsuz")</Label>
+            <div className="flex items-center gap-2">
+              <Input id="arc-hs" name="homeScore" type="number" min={0} max={99} inputMode="numeric" className="w-20" aria-label="Ev sahibi skoru" />
+              <span className="text-muted-foreground">–</span>
+              <Input name="awayScore" type="number" min={0} max={99} inputMode="numeric" className="w-20" aria-label="Deplasman skoru" />
+            </div>
+          </div>
+        </div>
+        <Button type="submit" disabled={adding || teams.length < 2}>
+          <Plus /> {adding ? "Ekleniyor…" : "Arşive ekle"}
+        </Button>
+      </form>
       {matches.length === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">Arşivde maç yok.</p>
       ) : (
