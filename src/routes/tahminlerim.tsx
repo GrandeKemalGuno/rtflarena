@@ -1,10 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { CouponCard } from "@/components/coupon-card";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { getBoard } from "@/lib/bet.functions";
 import { formatOdd, formatPoints } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/tahminlerim")({
   loader: () => getBoard(),
@@ -24,9 +26,11 @@ export const Route = createFileRoute("/tahminlerim")({
 
 function MyCouponsPage() {
   const board = Route.useLoaderData();
-  const pending = board.coupons.filter((c) => c.status === "pending");
-  const done = board.coupons.filter((c) => c.status !== "pending");
-  const settled = done.filter((c) => c.status === "won" || c.status === "lost");
+  const [filter, setFilter] = useState<"all" | "pending" | "won" | "lost">("all");
+  const visible = board.coupons.filter((c) => filter === "all" || c.status === filter);
+  const pending = visible.filter((c) => c.status === "pending");
+  const done = visible.filter((c) => c.status !== "pending");
+  const settled = board.coupons.filter((c) => c.status === "won" || c.status === "lost");
   const won = settled.filter((c) => c.status === "won");
   const net = settled.reduce((sum, c) => sum + (c.status === "won" ? c.payout : 0) - c.stake, 0);
   const best = won.reduce((max, c) => Math.max(max, c.totalOdds), 0);
@@ -56,6 +60,31 @@ function MyCouponsPage() {
             <Stat label="Bakiye" value={formatPoints(board.viewer.balance)} hint="puan" />
           </section>
         )}
+        {board.coupons.length > 0 && (
+          <div role="tablist" aria-label="Kupon filtresi" className="match-card inline-flex flex-wrap gap-1 p-1">
+            {(
+              [
+                ["all", "Hepsi"],
+                ["pending", "⏳ Bekleyen"],
+                ["won", "✅ Kazanan"],
+                ["lost", "❌ Kaybeden"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                role="tab"
+                aria-selected={filter === key}
+                onClick={() => setFilter(key)}
+                className={cn(
+                  "rounded-xl px-3 py-1.5 text-sm font-semibold transition-colors",
+                  filter === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {board.coupons.length === 0 ? (
           <div className="match-card p-8 text-center">
             <p className="text-muted-foreground">Henüz tahmin göndermedin.</p>
@@ -65,6 +94,9 @@ function MyCouponsPage() {
           </div>
         ) : (
           <>
+            {visible.length === 0 && (
+              <p className="match-card p-6 text-center text-muted-foreground">Bu filtrede kupon yok.</p>
+            )}
             {pending.length > 0 && (
               <section aria-labelledby="pending-title" className="space-y-3">
                 <h2 id="pending-title" className="text-lg">
