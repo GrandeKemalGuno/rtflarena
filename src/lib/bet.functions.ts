@@ -4,6 +4,7 @@ import { redirect } from "@tanstack/react-router";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
+import { bonusForStreak } from "./streak";
 import { HORSES, placeOdds, RACE_MAX_STAKE, winWeights, type RaceHistoryItem } from "./horses";
 
 import {
@@ -537,6 +538,79 @@ export const playRace = createServerFn({ method: "POST" })
     return { ok: false as const, error: "Şu an yoğunluk var, tekrar dene." };
   });
 
+/* ---------------- Sezonlar ---------------- */
+
+export type SeasonRecord = {
+  name: string;
+  endedAt: string;
+  top: { name: string; balance: number }[];
+};
+const SEASONS_FILE = "seasons.json";
+
+async function ensureSeasonBucket(db: Awaited<ReturnType<typeof admin>>) {
+  const bucket = await db.storage.getBucket("seasons");
+  if (bucket.error) {
+    const created = await db.storage.createBucket("seasons", { public: false });
+    if (created.error && !/exist/i.test(created.error.message)) throw new Error("Sezon kaydı hazırlanamadı.");
+  }
+}
+
+async function readSeasons(db: Awaited<ReturnType<typeof admin>>): Promise<SeasonRecord[]> {
+  try {
+    await ensureSeasonBucket(db);
+    const file = await db.storage.from("seasons").download(SEASONS_FILE);
+    if (!file.data) return [];
+    const parsed = JSON.parse(await file.data.text()) as SeasonRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export const getSeasons = createServerFn({ method: "GET" }).handler(async () => {
+  await requireViewer();
+  return readSeasons(await admin());
+});
+
+/** Sezonu bitirir: ilk üçü kaydeder, herkesin puanını 1000'e çeker. */
+export const resetSeason = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z.object({ name: z.string().trim().min(1).max(40), confirm: z.literal("SIFIRLA") }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const pending = await db.from("coupons").select("id", { count: "exact", head: true }).eq("status", "pending");
+    if (pending.error) throw new Error(pending.error.message);
+    if ((pending.count ?? 0) > 0) {
+      return {
+        ok: false as const,
+        error: `${pending.count} bekleyen kupon var. Önce maç sonuçlarını girip kuponları sonuçlandır.`,
+      };
+    }
+    const { data: top, error } = await db
+      .from("players")
+      .select("name, balance")
+      .eq("is_admin", false)
+      .order("balance", { ascending: false })
+      .limit(3);
+    if (error) throw new Error(error.message);
+    const record: SeasonRecord = {
+      name: data.name,
+      endedAt: new Date().toISOString(),
+      top: (top ?? []).map((p) => ({ name: p.name, balance: Number(p.balance) })),
+    };
+    // Önce şampiyonlar kaydedilir; kayıt başarısız olursa puanlara dokunulmaz.
+    const list = [record, ...(await readSeasons(db))];
+    const saved = await db.storage
+      .from("seasons")
+      .upload(SEASONS_FILE, JSON.stringify(list), { contentType: "application/json", upsert: true });
+    if (saved.error) return { ok: false as const, error: "Şampiyonlar kaydedilemedi, puanlar sıfırlanmadı." };
+    const { error: rErr } = await db.from("players").update({ balance: 1000 }).eq("is_admin", false);
+    if (rErr) throw new Error(rErr.message);
+    return { ok: true as const, record };
+  });
+
 /* ---------------- Günlük şans çarkı ---------------- */
 
 /** Çarktaki dilimler (sırası çizimle aynı) ve gelme olasılıkları. */
@@ -561,6 +635,25 @@ async function ensureSpinBucket(db: Awaited<ReturnType<typeof admin>>) {
   }
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+async function spunOn(db: Awaited<ReturnType<typeof admin>>, day: string, playerId: string): Promise<boolean> {
+  const { data } = await db.storage.from("spins").list(day, { search: playerId, limit: 1 });
+  return !!data && data.length > 0;
+}
+
+/** Bugünden (ya da dünden) geriye doğru kesintisiz çark çevirilen gün sayısı. */
+async function countStreak(db: Awaited<ReturnType<typeof admin>>, playerId: string, fromDaysAgo: number): Promise<number> {
+  const days = Array.from({ length: 15 }, (_, i) => spinDay(Date.now() - (fromDaysAgo + i) * DAY_MS));
+  const flags = await Promise.all(days.map((d) => spunOn(db, d, playerId)));
+  let n = 0;
+  for (const f of flags) {
+    if (!f) break;
+    n += 1;
+  }
+  return n;
+}
+
 export const getSpinStatus = createServerFn({ method: "GET" }).handler(async () => {
   const viewer = await requireViewer();
   const db = await admin();
@@ -578,7 +671,9 @@ export const getSpinStatus = createServerFn({ method: "GET" }).handler(async () 
       }
     }
   }
-  return { viewer, spun: !!data && data.length > 0, prize, nextReset: nextSpinReset() };
+  const spun = !!data && data.length > 0;
+  const streak = await countStreak(db, viewer.id, spun ? 0 : 1);
+  return { viewer, spun, prize, streak, nextReset: nextSpinReset() };
 });
 
 export const spinWheel = createServerFn({ method: "POST" }).handler(async () => {
@@ -603,9 +698,11 @@ export const spinWheel = createServerFn({ method: "POST" }).handler(async () => 
       upsert: false,
     });
   if (claim.error) return { ok: false as const, error: "Bugün çarkı zaten çevirdin. Yarın tekrar gel!" };
-  const { data: balance, error } = await db.rpc("add_points", { p_player: viewer.id, p_amount: prize });
+  const streak = 1 + (await countStreak(db, viewer.id, 1));
+  const bonus = bonusForStreak(streak);
+  const { data: balance, error } = await db.rpc("add_points", { p_player: viewer.id, p_amount: prize + bonus });
   if (error) throw new Error(error.message);
-  return { ok: true as const, index, prize, balance: Number(balance), nextReset: nextSpinReset() };
+  return { ok: true as const, index, prize, bonus, streak, balance: Number(balance), nextReset: nextSpinReset() };
 });
 
 /** Paylaşılan kupon linki: giriş yapmış her üye görebilir. */
