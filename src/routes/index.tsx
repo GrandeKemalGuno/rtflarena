@@ -76,6 +76,34 @@ function HomePage() {
   const place = useServerFn(placeCoupon);
   const [slip, setSlip] = useState<Slip>({});
 
+  // Sonuçlanan kuponlar için bildirim: daha önce haber verilmemiş kazanan/kaybeden kuponları bir kez gösterir.
+  useEffect(() => {
+    if (board.viewer.isAdmin) return;
+    const storeKey = `rtfl-seen-${board.viewer.id}`;
+    try {
+      const settled = board.coupons.filter((c) => c.status === "won" || c.status === "lost");
+      const raw = localStorage.getItem(storeKey);
+      if (raw === null) {
+        // İlk ziyaret: eski kuponlar için bildirim yağdırma.
+        localStorage.setItem(storeKey, JSON.stringify(settled.map((c) => c.id)));
+        return;
+      }
+      const seen = new Set<string>(JSON.parse(raw) as string[]);
+      const fresh = settled.filter((c) => !seen.has(c.id));
+      if (fresh.length === 0) return;
+      const won = fresh.filter((c) => c.status === "won");
+      const lost = fresh.length - won.length;
+      const gain = won.reduce((sum, c) => sum + c.payout - c.stake, 0);
+      if (won.length > 0) {
+        toast.success(`🎉 ${won.length} kuponun tuttu, +${formatPoints(gain)} puan!`, { duration: 8000 });
+      }
+      if (lost > 0) toast(`😢 ${lost} kuponun yattı, bir dahaki sefere!`, { duration: 8000 });
+      localStorage.setItem(storeKey, JSON.stringify([...seen, ...fresh.map((c) => c.id)].slice(-200)));
+    } catch {
+      // tarayıcı depolaması kapalıysa bildirim gösterilmez
+    }
+  }, [board.coupons, board.viewer.id, board.viewer.isAdmin]);
+
   // Paylaşılan kupondan "Bu kuponu sen de oyna" ile gelindiyse seçimleri listeye ekle.
   useEffect(() => {
     const raw = sessionStorage.getItem("rtfl-import-slip");
