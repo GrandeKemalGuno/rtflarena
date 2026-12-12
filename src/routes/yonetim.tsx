@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   addArchivedMatch,
+  resetSeason,
   addExtra,
   addMatch,
   addPoints,
@@ -151,6 +152,7 @@ function AdminPage() {
           )}
         </section>
         <ArchivePanel matches={board.archivedMatches} teams={board.teams} onChange={refresh} />
+        <SeasonPanel onChange={refresh} />
         <CouponsPanel coupons={board.allCoupons} />
         <MembersPanel members={board.members} onChange={refresh} />
         <AdminLoginsPanel logins={board.adminLogins} />
@@ -158,6 +160,56 @@ function AdminPage() {
     </div>
   );
 }
+function SeasonPanel({ onChange }: { onChange: () => Promise<void> }) {
+  const reset = useServerFn(resetSeason);
+  const [name, setName] = useState("");
+  const [word, setWord] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ready = name.trim().length > 0 && word === "SIFIRLA";
+
+  async function onReset() {
+    setBusy(true);
+    try {
+      const res = await reset({ data: { name: name.trim(), confirm: "SIFIRLA" } });
+      if (res.ok) {
+        toast.success("Sezon bitti: şampiyonlar kaydedildi, herkesin puanı 1000'e döndü.");
+        setName("");
+        setWord("");
+      } else {
+        toast.error(res.error);
+      }
+      await onChange();
+    } catch {
+      toast.error("Sezon sıfırlanamadı.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-red-400/35 bg-card p-4">
+      <h2 className="text-lg">🏆 Sezonu bitir</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        İlk üç oyuncu "Şampiyonlar" listesine kaydedilir ve <strong>herkesin puanı 1000'e döner</strong>. Bu işlem geri
+        alınamaz. Bekleyen kupon varsa önce maçları sonuçlandırmalısın.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor="season-name">Sezon adı</Label>
+          <Input id="season-name" value={name} maxLength={40} placeholder="ör. Season 9" onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="season-confirm">Onay için SIFIRLA yaz</Label>
+          <Input id="season-confirm" value={word} placeholder="SIFIRLA" onChange={(e) => setWord(e.target.value)} />
+        </div>
+      </div>
+      <Button className="mt-3" variant="destructive" disabled={!ready || busy} onClick={() => void onReset()}>
+        {busy ? "Sıfırlanıyor…" : "Sezonu bitir ve puanları sıfırla"}
+      </Button>
+    </section>
+  );
+}
+
 function ArchivePanel({
   matches,
   teams,
