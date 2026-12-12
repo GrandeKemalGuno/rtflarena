@@ -4,7 +4,7 @@ import { redirect } from "@tanstack/react-router";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
-import { HORSES, RACE_MAX_STAKE } from "./horses";
+import { HORSES, placeOdds, RACE_MAX_STAKE, winWeights, type RaceHistoryItem } from "./horses";
 
 import {
   buildExtra,
@@ -441,9 +441,44 @@ export const uploadAvatar = createServerFn({ method: "POST" })
 
 /* ---------------- At yarışı ---------------- */
 
+const RACE_HISTORY_FILE = "history.json";
+
+async function ensureRaceBucket(db: Awaited<ReturnType<typeof admin>>) {
+  const bucket = await db.storage.getBucket("races");
+  if (bucket.error) {
+    const created = await db.storage.createBucket("races", { public: false });
+    if (created.error && !/exist/i.test(created.error.message)) throw new Error("Yarış geçmişi hazırlanamadı.");
+  }
+}
+
+async function readRaceHistory(db: Awaited<ReturnType<typeof admin>>): Promise<RaceHistoryItem[]> {
+  try {
+    await ensureRaceBucket(db);
+    const file = await db.storage.from("races").download(RACE_HISTORY_FILE);
+    if (!file.data) return [];
+    const parsed = JSON.parse(await file.data.text()) as RaceHistoryItem[];
+    return Array.isArray(parsed) ? parsed.slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Geçmiş sadece görsel bir özet; kaydedilemezse yarış etkilenmez. */
+async function pushRaceHistory(db: Awaited<ReturnType<typeof admin>>, item: RaceHistoryItem) {
+  try {
+    const list = [item, ...(await readRaceHistory(db))].slice(0, 20);
+    await db.storage
+      .from("races")
+      .upload(RACE_HISTORY_FILE, JSON.stringify(list), { contentType: "application/json", upsert: true });
+  } catch {
+    // önemsiz
+  }
+}
+
 export const getRaceInfo = createServerFn({ method: "GET" }).handler(async () => {
   const viewer = await requireViewer();
-  return { viewer };
+  const db = await admin();
+  return { viewer, history: await readRaceHistory(db) };
 });
 
 export const playRace = createServerFn({ method: "POST" })
@@ -452,6 +487,7 @@ export const playRace = createServerFn({ method: "POST" })
       .object({
         horse: z.number().int().min(0).max(HORSES.length - 1),
         stake: z.number().int().min(1).max(RACE_MAX_STAKE),
+        kind: z.enum(["win", "place"]),
       })
       .parse(data),
   )
@@ -460,7 +496,7 @@ export const playRace = createServerFn({ method: "POST" })
     if (viewer.isAdmin) return { ok: false as const, error: "Yöneticiler yarışa katılamaz." };
     const db = await admin();
     // Kazanma ihtimali orana göre: oran küçükse at favori. Sıralama sunucuda belirlenir.
-    const weights = HORSES.map((h) => 1 / h.odd);
+    const weights = winWeights();
     const order: number[] = [];
     const left = weights.map((w, i) => ({ w, i }));
     while (left.length > 0) {
@@ -474,8 +510,9 @@ export const playRace = createServerFn({ method: "POST" })
       order.push((left.splice(k, 1)[0] as { i: number }).i);
     }
     const winner = order[0] as number;
-    const won = winner === data.horse;
-    const payout = won ? Math.round(data.stake * (HORSES[data.horse]?.odd ?? 0)) : 0;
+    const won = data.kind === "win" ? winner === data.horse : order.slice(0, 3).includes(data.horse);
+    const odd = data.kind === "win" ? (HORSES[data.horse]?.odd ?? 0) : (placeOdds()[data.horse] ?? 0);
+    const payout = won ? Math.round(data.stake * odd) : 0;
     const delta = payout - data.stake;
     // Bakiye "eski değerdeyse güncelle" ile değiştirilir: aynı anda başka işlem olsa bile puan karışmaz.
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -493,6 +530,7 @@ export const playRace = createServerFn({ method: "POST" })
         .select("balance");
       if (uErr) throw new Error(uErr.message);
       if (updated && updated.length > 0) {
+        await pushRaceHistory(db, { w: winner, o: order.slice(0, 3) });
         return { ok: true as const, order, winner, won, payout, balance: next };
       }
     }
