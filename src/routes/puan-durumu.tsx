@@ -3,12 +3,15 @@ import { useState } from "react";
 
 import { AvatarImage } from "@/components/avatar-image";
 import { SiteHeader } from "@/components/site-header";
-import { getBoard } from "@/lib/bet.functions";
+import { getBoard, getSeasons } from "@/lib/bet.functions";
 import { formatPoints } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/puan-durumu")({
-  loader: () => getBoard(),
+  loader: async () => {
+    const [board, seasons] = await Promise.all([getBoard(), getSeasons()]);
+    return { ...board, seasons };
+  },
   head: () => ({
     meta: [
       { title: "Puan Durumu — RTFL Arena" },
@@ -25,7 +28,7 @@ export const Route = createFileRoute("/puan-durumu")({
 
 function LeaderboardPage() {
   const board = Route.useLoaderData();
-  const [tab, setTab] = useState<"all" | "week">("all");
+  const [tab, setTab] = useState<"all" | "week" | "seasons">("all");
 
   return (
     <div className="min-h-screen pb-10">
@@ -40,6 +43,7 @@ function LeaderboardPage() {
             [
               ["all", "Genel"],
               ["week", "👑 Haftanın kralı"],
+              ...(board.seasons.length > 0 ? ([["seasons", "🏆 Şampiyonlar"]] as const) : []),
             ] as const
           ).map(([key, label]) => (
             <button
@@ -56,7 +60,30 @@ function LeaderboardPage() {
             </button>
           ))}
         </div>
-        {tab === "week" ? (
+        {tab === "seasons" ? (
+          <ul className="space-y-3">
+            {board.seasons.map((s) => (
+              <li key={s.endedAt} className="match-card p-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 className="text-lg">{s.name}</h2>
+                  <span className="text-xs text-muted-foreground">
+                    {new Date(s.endedAt).toLocaleDateString("tr-TR")}
+                  </span>
+                </div>
+                <ol className="mt-2 space-y-1 text-sm">
+                  {s.top.map((p, i) => (
+                    <li key={p.name} className="flex justify-between rounded-lg bg-black/25 px-3 py-1.5">
+                      <span>
+                        {["🥇", "🥈", "🥉"][i]} <span className="font-semibold">{p.name}</span>
+                      </span>
+                      <span className="font-bold text-accent tabular-nums">{formatPoints(p.balance)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </li>
+            ))}
+          </ul>
+        ) : tab === "week" ? (
           <WeeklyBoard rows={board.weekly} viewerId={board.viewer.id} />
         ) : board.leaderboard.length === 0 ? (
           <p className="match-card p-8 text-center text-muted-foreground">Henüz kayıt olan yok.</p>
