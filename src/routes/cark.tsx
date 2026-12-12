@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { getSpinStatus, spinWheel, WHEEL_PRIZES } from "@/lib/bet.functions";
 import { formatPoints } from "@/lib/format";
+import { nextMilestone } from "@/lib/streak";
 
 export const Route = createFileRoute("/cark")({
   loader: () => getSpinStatus(),
@@ -104,6 +105,8 @@ function WheelPage() {
   const [result, setResult] = useState<number | null>(status.prize);
   const [spun, setSpun] = useState(status.spun);
   const [nextReset, setNextReset] = useState(status.nextReset);
+  const [streak, setStreak] = useState(status.streak);
+  const milestone = nextMilestone(streak);
   const left = useCountdown(nextReset);
 
   async function onSpin() {
@@ -124,7 +127,11 @@ function WheelPage() {
         setSpun(true);
         setResult(res.prize);
         setNextReset(res.nextReset);
+        setStreak(res.streak);
         toast.success(`🎉 ${formatPoints(res.prize)} puan kazandın!`);
+        if (res.bonus > 0) {
+          toast.success(`🔥 ${res.streak}. gün serisi! +${formatPoints(res.bonus)} bonus puan`, { duration: 6000 });
+        }
         void router.invalidate();
       }, 4700);
     } catch {
@@ -141,6 +148,31 @@ function WheelPage() {
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">Her gün bedava puan</p>
           <h1 className="text-3xl">🎡 Günlük Çark</h1>
         </div>
+        {!status.viewer.isAdmin && (
+          <section className="match-card flex items-center justify-between gap-3 p-4 text-left">
+            <div>
+              <p className="text-lg font-bold">
+                🔥 {streak} günlük seri
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {milestone.inSpins === 1
+                  ? `${spun ? "Yarın" : "Bugün"} çevirirsen +${formatPoints(milestone.amount)} bonus`
+                  : `${milestone.inSpins} gün üst üste çevirirsen +${formatPoints(milestone.amount)} bonus`}
+              </p>
+            </div>
+            <div className="flex gap-1.5 text-center text-[11px]">
+              {[3, 5, 7].map((d) => (
+                <span
+                  key={d}
+                  className={`rounded-lg border px-2 py-1 ${((streak - 1) % 7) + 1 >= d && streak > 0 ? "border-accent bg-accent/15 text-accent" : "border-border text-muted-foreground"}`}
+                >
+                  {d}. gün
+                  <br />+{d === 3 ? 100 : d === 5 ? 250 : 500}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
         <section className="match-card space-y-6 p-6">
           <Wheel rotation={rotation} spinning={spinning} />
           {status.viewer.isAdmin ? (
