@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader } from "@/components/site-header";
+import { StadiumTrack, type StadiumHandle } from "@/components/stadium-track";
 import { Button } from "@/components/ui/button";
 import { getLiveRace, placeLiveBet } from "@/lib/bet.functions";
 import { formatPoints } from "@/lib/format";
@@ -27,20 +28,6 @@ export const Route = createFileRoute("/canli-yaris")({
 });
 
 const LANE_COLORS = ["#ef4444", "#22d3ee", "#facc15", "#a855f7", "#f97316", "#4ade80"];
-const BASE_MS = 8000;
-const STEP_MS = 500;
-
-/** Herkes aynı yarışı görsün diye rastgelelik yarış numarasından üretilir. */
-function seeded(seed: number) {
-  let s = seed | 0;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 function mmss(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -75,9 +62,8 @@ function LiveRacePage() {
   const [stake, setStake] = useState("50");
   const [busy, setBusy] = useState(false);
   const [commentary, setCommentary] = useState("Bahisler açık, atını seç!");
-  const runners = useRef<(HTMLDivElement | null)[]>([]);
+  const track = useRef<StadiumHandle>(null);
   const animated = useRef<number | null>(null);
-  const leaderTimer = useRef<number | null>(null);
   const shownResults = useRef(new Set<number>());
 
   const place = useMemo(() => placeOdds(), []);
@@ -119,72 +105,18 @@ function LiveRacePage() {
   // Yeni yarışta atları başa al.
   useEffect(() => {
     if (state === "betting") {
-      runners.current.forEach((el) => el?.getAnimations().forEach((a) => a.cancel()));
+      track.current?.reset();
       animated.current = null;
       setCommentary("Bahisler açık, atını seç!");
     }
   }, [raceNo, state]);
 
-  // Yarışı oynat: herkes aynı anda, aynı görüntüyü izler.
+  // Yarışı oynat: herkes aynı anda, aynı görüntüyü izler (rastgelelik yarış numarasından gelir).
   useEffect(() => {
     if (!order || state === "betting" || animated.current === raceNo) return;
     animated.current = raceNo;
-    const elapsed = clock - startsAt;
-    order.forEach((h, rank) => {
-      const el = runners.current[h];
-      if (!el) return;
-      const rand = seeded(raceNo * 31 + h);
-      const a = 18 + rand() * 14;
-      const b = Math.max(a + 8, 45 + rand() * 18);
-      const c = Math.max(b + 6, 72 + rand() * 14);
-      const at = (p: number, offset?: number) => ({
-        left: `${p}%`,
-        transform: `translateX(-${p}%)`,
-        ...(offset === undefined ? {} : { offset }),
-      });
-      const anim = el.animate([at(0), at(a, 0.25), at(b, 0.55), at(c, 0.8), at(100)], {
-        duration: BASE_MS + rank * STEP_MS,
-        easing: "ease-in-out",
-        fill: "forwards",
-      });
-      anim.currentTime = Math.max(0, elapsed);
-    });
-    if (state === "running") {
-      setCommentary("Yarış başladı! 🏁");
-      let leader = -1;
-      if (leaderTimer.current) window.clearInterval(leaderTimer.current);
-      leaderTimer.current = window.setInterval(() => {
-        let best = -1;
-        let bestX = -1;
-        runners.current.forEach((el, i) => {
-          const x = el?.getBoundingClientRect().right ?? -1;
-          if (x > bestX) {
-            bestX = x;
-            best = i;
-          }
-        });
-        if (best !== leader && best >= 0) {
-          setCommentary(leader === -1 ? `${HORSES[best]?.name} hızlı çıktı!` : `${HORSES[best]?.name} öne geçti! 🔥`);
-          leader = best;
-        }
-      }, 350);
-    }
+    void track.current?.start({ order, seed: raceNo, elapsedMs: Math.max(0, clock - startsAt) });
   }, [order, state, raceNo, clock, startsAt]);
-
-  useEffect(() => {
-    if (state === "finished" && leaderTimer.current) {
-      window.clearInterval(leaderTimer.current);
-      leaderTimer.current = null;
-      const w = order?.[0];
-      if (w !== undefined) setCommentary(`🏁 Kazanan: ${HORSES[w]?.name}!`);
-    }
-  }, [state, order]);
-  useEffect(
-    () => () => {
-      if (leaderTimer.current) window.clearInterval(leaderTimer.current);
-    },
-    [],
-  );
 
   // Sonuçlanan bahisler için bildirim.
   useEffect(() => {
@@ -256,30 +188,7 @@ function LiveRacePage() {
               {stateLabel}
             </span>
           </div>
-          {HORSES.map((h, i) => (
-            <div key={h.name} className="flex items-center gap-2">
-              <span className="w-6 shrink-0 text-center font-display text-xs text-muted-foreground">{i + 1}</span>
-              <div
-                className={cn(
-                  "relative h-11 flex-1 overflow-hidden rounded-lg bg-black/30",
-                  mine?.horse === i && "ring-1 ring-accent/70",
-                )}
-              >
-                <div className="absolute inset-y-0 right-0 w-2 bg-[repeating-linear-gradient(0deg,#fff_0_6px,#111_6px_12px)] opacity-80" />
-                <div
-                  ref={(el) => {
-                    runners.current[i] = el;
-                  }}
-                  className="absolute top-0 left-0 flex h-full items-center gap-1 text-2xl"
-                >
-                  <span style={{ transform: "scaleX(-1)", filter: `drop-shadow(0 0 6px ${LANE_COLORS[i]})` }}>🐎</span>
-                  <span className="rounded px-1.5 py-0.5 text-[10px] font-bold text-black" style={{ background: LANE_COLORS[i] }}>
-                    {h.name}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ))}
+          <StadiumTrack ref={track} highlight={data.mine?.horse ?? null} onCommentary={setCommentary} />
           <p role="status" aria-live="polite" className="rounded-lg bg-black/30 px-3 py-2 text-center text-sm font-semibold">
             🎙️ {commentary}
           </p>
