@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { bonusForStreak } from "./streak";
 import { LIVE_RUN_MS, liveRaceNo, liveStartsAt, liveState, type LiveBetView } from "./live-race";
-import { HORSES, placeOdds, RACE_MAX_STAKE, winWeights, type RaceHistoryItem } from "./horses";
+import { HORSES, placeOdds, RACE_MAX_STAKE, winWeights } from "./horses";
 
 import {
   buildExtra,
@@ -621,104 +621,6 @@ export const placeLiveBet = createServerFn({ method: "POST" })
     }
     betsCache = null;
     return { ok: true as const, balance: paid.balance };
-  });
-
-/* ---------------- At yarışı ---------------- */
-
-const RACE_HISTORY_FILE = "history.json";
-
-async function ensureRaceBucket(db: Awaited<ReturnType<typeof admin>>) {
-  const bucket = await db.storage.getBucket("races");
-  if (bucket.error) {
-    const created = await db.storage.createBucket("races", { public: false });
-    if (created.error && !/exist/i.test(created.error.message)) throw new Error("Yarış geçmişi hazırlanamadı.");
-  }
-}
-
-async function readRaceHistory(db: Awaited<ReturnType<typeof admin>>): Promise<RaceHistoryItem[]> {
-  try {
-    await ensureRaceBucket(db);
-    const file = await db.storage.from("races").download(RACE_HISTORY_FILE);
-    if (!file.data) return [];
-    const parsed = JSON.parse(await file.data.text()) as RaceHistoryItem[];
-    return Array.isArray(parsed) ? parsed.slice(0, 20) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Geçmiş sadece görsel bir özet; kaydedilemezse yarış etkilenmez. */
-async function pushRaceHistory(db: Awaited<ReturnType<typeof admin>>, item: RaceHistoryItem) {
-  try {
-    const list = [item, ...(await readRaceHistory(db))].slice(0, 20);
-    await db.storage
-      .from("races")
-      .upload(RACE_HISTORY_FILE, JSON.stringify(list), { contentType: "application/json", upsert: true });
-  } catch {
-    // önemsiz
-  }
-}
-
-export const getRaceInfo = createServerFn({ method: "GET" }).handler(async () => {
-  const viewer = await requireViewer();
-  const db = await admin();
-  return { viewer, history: await readRaceHistory(db) };
-});
-
-export const playRace = createServerFn({ method: "POST" })
-  .inputValidator((data) =>
-    z
-      .object({
-        horse: z.number().int().min(0).max(HORSES.length - 1),
-        stake: z.number().int().min(1).max(RACE_MAX_STAKE),
-        kind: z.enum(["win", "place"]),
-      })
-      .parse(data),
-  )
-  .handler(async ({ data }) => {
-    const viewer = await requireViewer();
-    if (viewer.isAdmin) return { ok: false as const, error: "Yöneticiler yarışa katılamaz." };
-    const db = await admin();
-    // Kazanma ihtimali orana göre: oran küçükse at favori. Sıralama sunucuda belirlenir.
-    const weights = winWeights();
-    const order: number[] = [];
-    const left = weights.map((w, i) => ({ w, i }));
-    while (left.length > 0) {
-      const total = left.reduce((a, b) => a + b.w, 0);
-      let roll = Math.random() * total;
-      let k = 0;
-      for (; k < left.length - 1; k++) {
-        roll -= left[k]?.w ?? 0;
-        if (roll < 0) break;
-      }
-      order.push((left.splice(k, 1)[0] as { i: number }).i);
-    }
-    const winner = order[0] as number;
-    const won = data.kind === "win" ? winner === data.horse : order.slice(0, 3).includes(data.horse);
-    const odd = data.kind === "win" ? (HORSES[data.horse]?.odd ?? 0) : (placeOdds()[data.horse] ?? 0);
-    const payout = won ? Math.round(data.stake * odd) : 0;
-    const delta = payout - data.stake;
-    // Bakiye "eski değerdeyse güncelle" ile değiştirilir: aynı anda başka işlem olsa bile puan karışmaz.
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const { data: p, error } = await db.from("players").select("balance").eq("id", viewer.id).maybeSingle();
-      if (error) throw new Error(error.message);
-      if (!p) return { ok: false as const, error: "Oyuncu bulunamadı." };
-      const balance = Number(p.balance);
-      if (balance < data.stake) return { ok: false as const, error: "Puanın yetmiyor." };
-      const next = balance + delta;
-      const { data: updated, error: uErr } = await db
-        .from("players")
-        .update({ balance: next })
-        .eq("id", viewer.id)
-        .eq("balance", p.balance)
-        .select("balance");
-      if (uErr) throw new Error(uErr.message);
-      if (updated && updated.length > 0) {
-        await pushRaceHistory(db, { w: winner, o: order.slice(0, 3) });
-        return { ok: true as const, order, winner, won, payout, balance: next };
-      }
-    }
-    return { ok: false as const, error: "Şu an yoğunluk var, tekrar dene." };
   });
 
 /* ---------------- Sezonlar ---------------- */
