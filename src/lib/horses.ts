@@ -3,10 +3,10 @@
  * Kazanma ihtimali orana göre otomatik hesaplanır (oran düşük = favori at).
  */
 export const HORSES = [
-  { name: "Şimşek", odd: 3 },
-  { name: "Kara Fırtına", odd: 3.75 },
-  { name: "Altın Yele", odd: 5 },
-  { name: "Rüzgâr", odd: 7.5 },
+  { name: "Sergen Yalçının Atı", odd: 3 },
+  { name: "Cartel", odd: 3.75 },
+  { name: "Fahri", odd: 5 },
+  { name: "Genç Ekral", odd: 7.5 },
   { name: "Boz Kurt", odd: 9 },
   { name: "Sürpriz Pamuk", odd: 15 },
 ] as const;
@@ -52,4 +52,3 @@ export function placeOdds(): number[] {
 }
 
 export type RaceKind = "win" | "place";
-export type RaceHistoryItem = { w: number; o: number[] };
