@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ArsivRouteImport } from './routes/arsiv'
 import { Route as AtYarisiRouteImport } from './routes/at-yarisi'
+import { Route as CanliYarisRouteImport } from './routes/canli-yaris'
 import { Route as CarkRouteImport } from './routes/cark'
 import { Route as GirisRouteImport } from './routes/giris'
 import { Route as NasilOynanirRouteImport } from './routes/nasil-oynanir'
@@ -34,6 +35,11 @@ const ArsivRoute = ArsivRouteImport.update({
 const AtYarisiRoute = AtYarisiRouteImport.update({
   id: '/at-yarisi',
   path: '/at-yarisi',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CanliYarisRoute = CanliYarisRouteImport.update({
+  id: '/canli-yaris',
+  path: '/canli-yaris',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CarkRoute = CarkRouteImport.update({
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/arsiv': typeof ArsivRoute
   '/at-yarisi': typeof AtYarisiRoute
+  '/canli-yaris': typeof CanliYarisRoute
   '/cark': typeof CarkRoute
   '/giris': typeof GirisRoute
   '/nasil-oynanir': typeof NasilOynanirRoute
@@ -94,6 +101,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/arsiv': typeof ArsivRoute
   '/at-yarisi': typeof AtYarisiRoute
+  '/canli-yaris': typeof CanliYarisRoute
   '/cark': typeof CarkRoute
   '/giris': typeof GirisRoute
   '/nasil-oynanir': typeof NasilOynanirRoute
@@ -108,6 +116,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/arsiv': typeof ArsivRoute
   '/at-yarisi': typeof AtYarisiRoute
+  '/canli-yaris': typeof CanliYarisRoute
   '/cark': typeof CarkRoute
   '/giris': typeof GirisRoute
   '/nasil-oynanir': typeof NasilOynanirRoute
@@ -123,6 +132,7 @@ export interface FileRouteTypes {
     | '/'
     | '/arsiv'
     | '/at-yarisi'
+    | '/canli-yaris'
     | '/cark'
     | '/giris'
     | '/nasil-oynanir'
@@ -136,6 +146,7 @@ export interface FileRouteTypes {
     | '/'
     | '/arsiv'
     | '/at-yarisi'
+    | '/canli-yaris'
     | '/cark'
     | '/giris'
     | '/nasil-oynanir'
@@ -149,6 +160,7 @@ export interface FileRouteTypes {
     | '/'
     | '/arsiv'
     | '/at-yarisi'
+    | '/canli-yaris'
     | '/cark'
     | '/giris'
     | '/nasil-oynanir'
@@ -163,6 +175,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ArsivRoute: typeof ArsivRoute
   AtYarisiRoute: typeof AtYarisiRoute
+  CanliYarisRoute: typeof CanliYarisRoute
   CarkRoute: typeof CarkRoute
   GirisRoute: typeof GirisRoute
   NasilOynanirRoute: typeof NasilOynanirRoute
@@ -194,6 +207,13 @@ declare module '@tanstack/react-router' {
       path: '/at-yarisi'
       fullPath: '/at-yarisi'
       preLoaderRoute: typeof AtYarisiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/canli-yaris': {
+      id: '/canli-yaris'
+      path: '/canli-yaris'
+      fullPath: '/canli-yaris'
+      preLoaderRoute: typeof CanliYarisRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cark': {
@@ -259,6 +279,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ArsivRoute: ArsivRoute,
   AtYarisiRoute: AtYarisiRoute,
+  CanliYarisRoute: CanliYarisRoute,
   CarkRoute: CarkRoute,
   GirisRoute: GirisRoute,
   NasilOynanirRoute: NasilOynanirRoute,
