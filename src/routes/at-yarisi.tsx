@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader } from "@/components/site-header";
+import { StadiumTrack, type StadiumHandle } from "@/components/stadium-track";
 import { Button } from "@/components/ui/button";
 import { getRaceInfo, playRace } from "@/lib/bet.functions";
 import { formatPoints } from "@/lib/format";
@@ -26,8 +27,6 @@ export const Route = createFileRoute("/at-yarisi")({
 });
 
 const LANE_COLORS = ["#ef4444", "#22d3ee", "#facc15", "#a855f7", "#f97316", "#4ade80"];
-const BASE_MS = 8000;
-const STEP_MS = 500;
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
 type Phase = "idle" | "countdown" | "running" | "done";
@@ -65,21 +64,13 @@ function RacePage() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [balance, setBalance] = useState(viewer.balance);
   const [history, setHistory] = useState<RaceHistoryItem[]>(initialHistory);
-  const runners = useRef<(HTMLDivElement | null)[]>([]);
-  const commentTimer = useRef<number | null>(null);
+  const track = useRef<StadiumHandle>(null);
 
   const place = useMemo(() => placeOdds(), []);
   const oddOf = (i: number, k: RaceKind) => (k === "win" ? (HORSES[i]?.odd ?? 0) : (place[i] ?? 0));
   const stakeValue = Math.floor(Number(stake));
   const maxStake = Math.min(RACE_MAX_STAKE, Math.floor(balance));
   const busy = phase === "countdown" || phase === "running";
-
-  useEffect(
-    () => () => {
-      if (commentTimer.current) window.clearInterval(commentTimer.current);
-    },
-    [],
-  );
 
   /** Son 5 yarıştaki form: ilk üçe girdi mi? */
   function form(i: number): boolean[] {
@@ -92,25 +83,6 @@ function RacePage() {
     return w;
   }, [history]);
   const maxWins = Math.max(1, ...wins);
-
-  function watchLeader() {
-    let leader = -1;
-    commentTimer.current = window.setInterval(() => {
-      let best = -1;
-      let bestX = -1;
-      runners.current.forEach((el, i) => {
-        const x = el?.getBoundingClientRect().right ?? -1;
-        if (x > bestX) {
-          bestX = x;
-          best = i;
-        }
-      });
-      if (best !== leader && best >= 0) {
-        setCommentary(leader === -1 ? `${HORSES[best]?.name} hızlı çıktı!` : `${HORSES[best]?.name} öne geçti! 🔥`);
-        leader = best;
-      }
-    }, 350);
-  }
 
   async function start() {
     if (horse === null) {
@@ -129,7 +101,7 @@ function RacePage() {
       toast.error("Puanın yetmiyor.");
       return;
     }
-    runners.current.forEach((el) => el?.getAnimations().forEach((an) => an.cancel()));
+    track.current?.reset();
     setOutcome(null);
     setPhase("countdown");
     try {
@@ -146,27 +118,7 @@ function RacePage() {
         return;
       }
       setPhase("running");
-      setCommentary("Yarış başladı! 🏁");
-      res.order.forEach((h, rank) => {
-        const el = runners.current[h];
-        if (!el) return;
-        const a = 18 + Math.random() * 14;
-        const b = Math.max(a + 8, 45 + Math.random() * 18);
-        const c = Math.max(b + 6, 72 + Math.random() * 14);
-        const at = (p: number, offset?: number) => ({
-          left: `${p}%`,
-          transform: `translateX(-${p}%)`,
-          ...(offset === undefined ? {} : { offset }),
-        });
-        el.animate([at(0), at(a, 0.25), at(b, 0.55), at(c, 0.8), at(100)], {
-          duration: BASE_MS + rank * STEP_MS,
-          easing: "ease-in-out",
-          fill: "forwards",
-        });
-      });
-      watchLeader();
-      await sleep(BASE_MS + 5 * STEP_MS + 200);
-      if (commentTimer.current) window.clearInterval(commentTimer.current);
+      await track.current?.start({ order: res.order, seed: Math.floor(Math.random() * 100000) });
       setBalance(res.balance);
       setHistory((prev) => [{ w: res.winner, o: res.order.slice(0, 3) }, ...prev].slice(0, 20));
       setOutcome({ won: res.won, winner: res.winner, payout: res.payout, stake: stakeValue, kind, horse });
@@ -185,7 +137,7 @@ function RacePage() {
   }
 
   function again() {
-    runners.current.forEach((el) => el?.getAnimations().forEach((an) => an.cancel()));
+    track.current?.reset();
     setOutcome(null);
     setPhase("idle");
     setCommentary("Atını seç ve yarışı başlat!");
@@ -208,46 +160,7 @@ function RacePage() {
               </span>
             </div>
           )}
-          {HORSES.map((h, i) => (
-            <div key={h.name} className="flex items-center gap-2">
-              <span
-                className={cn(
-                  "w-6 shrink-0 text-center font-display text-xs",
-                  horse === i ? "text-accent" : "text-muted-foreground",
-                )}
-              >
-                {i + 1}
-              </span>
-              <div
-                className={cn(
-                  "relative h-11 flex-1 overflow-hidden rounded-lg bg-black/30",
-                  horse === i && "ring-1 ring-accent/70",
-                )}
-              >
-                <div className="absolute inset-y-0 right-0 w-2 bg-[repeating-linear-gradient(0deg,#fff_0_6px,#111_6px_12px)] opacity-80" />
-                <div
-                  ref={(el) => {
-                    runners.current[i] = el;
-                  }}
-                  className="absolute top-0 left-0 flex h-full items-center gap-1 text-2xl"
-                >
-                  <span
-                    aria-hidden
-                    className={cn("text-base opacity-0", phase === "running" && "animate-pulse opacity-70")}
-                  >
-                    💨
-                  </span>
-                  <span style={{ transform: "scaleX(-1)", filter: `drop-shadow(0 0 6px ${LANE_COLORS[i]})` }}>🐎</span>
-                  <span
-                    className="rounded px-1.5 py-0.5 text-[10px] font-bold text-black"
-                    style={{ background: LANE_COLORS[i] }}
-                  >
-                    {h.name}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ))}
+          <StadiumTrack ref={track} highlight={horse} onCommentary={setCommentary} />
           <p
             role="status"
             aria-live="polite"
