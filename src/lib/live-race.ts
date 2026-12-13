@@ -1,8 +1,8 @@
 /** Canlı yarış zamanlaması: her 3 dakikada bir yarış, ilk 2 dakika bahis açık. */
 export const LIVE_CYCLE_MS = 3 * 60 * 1000;
 export const LIVE_BET_MS = 2 * 60 * 1000;
-/** Yarışın ekranda sürme süresi (animasyon + pay). */
-export const LIVE_RUN_MS = 11 * 1000;
+/** Yarışın ekranda sürme süresi (en yavaş atın bitişi + yavaşlama payı). */
+export const LIVE_RUN_MS = 37 * 1000;
 
 export function liveRaceNo(now: number): number {
   return Math.floor(now / LIVE_CYCLE_MS);
