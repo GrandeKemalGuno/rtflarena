@@ -1,10 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { useSession } from "@tanstack/react-start/server";
 import { redirect } from "@tanstack/react-router";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 import { bonusForStreak } from "./streak";
+import { LIVE_RUN_MS, liveRaceNo, liveStartsAt, liveState, type LiveBetView } from "./live-race";
 import { HORSES, placeOdds, RACE_MAX_STAKE, winWeights, type RaceHistoryItem } from "./horses";
 
 import {
@@ -438,6 +439,188 @@ export const uploadAvatar = createServerFn({ method: "POST" })
       .upload(`${viewer.id}.webp`, bytes, { contentType, upsert: true, cacheControl: "60" });
     if (error) return { ok: false as const, error: "Fotoğraf yüklenemedi, tekrar dene." };
     return { ok: true as const };
+  });
+
+/* ---------------- Canlı at yarışı ---------------- */
+
+type Db = Awaited<ReturnType<typeof admin>>;
+type OpenBet = { raceNo: number; horse: number; stake: number; kind: "win" | "place" };
+
+async function ensureLiveBucket(db: Db) {
+  const bucket = await db.storage.getBucket("live");
+  if (bucket.error) {
+    const created = await db.storage.createBucket("live", { public: false });
+    if (created.error && !/exist/i.test(created.error.message)) throw new Error("Canlı yarış hazırlanamadı.");
+  }
+}
+
+async function readJson<T>(db: Db, path: string): Promise<T | null> {
+  const file = await db.storage.from("live").download(path);
+  if (!file.data) return null;
+  try {
+    return JSON.parse(await file.data.text()) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(db: Db, path: string, value: unknown, upsert: boolean) {
+  return db.storage.from("live").upload(path, JSON.stringify(value), { contentType: "application/json", upsert });
+}
+
+/** Yarışın sonucu sunucu sırrından üretilir: herkes için aynı, başlamadan önce tahmin edilemez. */
+function liveOrder(raceNo: number): number[] {
+  const secret = process.env["SESSION_SECRET"] ?? "rtfl";
+  const digest = createHmac("sha256", secret).update(`live-race:${raceNo}`).digest();
+  let seed = digest.readUInt32BE(0);
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const left = winWeights().map((w, i) => ({ w, i }));
+  const order: number[] = [];
+  while (left.length > 0) {
+    const total = left.reduce((a, b) => a + b.w, 0);
+    let roll = rand() * total;
+    let k = 0;
+    for (; k < left.length - 1; k++) {
+      roll -= left[k]?.w ?? 0;
+      if (roll < 0) break;
+    }
+    order.push((left.splice(k, 1)[0] as { i: number }).i);
+  }
+  return order;
+}
+
+/** Bakiyeyi "eski değerdeyse güncelle" ile değiştirir; yetmiyorsa başarısız olur. */
+async function changeBalance(db: Db, playerId: string, delta: number): Promise<{ ok: true; balance: number } | { ok: false }> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data: p, error } = await db.from("players").select("balance").eq("id", playerId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!p) return { ok: false };
+    const next = Number(p.balance) + delta;
+    if (next < 0) return { ok: false };
+    const { data: updated, error: uErr } = await db
+      .from("players")
+      .update({ balance: next })
+      .eq("id", playerId)
+      .eq("balance", p.balance)
+      .select("balance");
+    if (uErr) throw new Error(uErr.message);
+    if (updated && updated.length > 0) return { ok: true, balance: next };
+  }
+  return { ok: false };
+}
+
+type LiveResult = { raceNo: number; horse: number; kind: "win" | "place"; stake: number; won: boolean; payout: number; winner: number };
+
+/** Oyuncunun biten yarışlardaki bahislerini sonuçlandırıp kazancı öder. */
+async function settleLiveBets(db: Db, playerId: string, now: number): Promise<LiveResult[]> {
+  const index = await readJson<{ open: OpenBet[] }>(db, `p/${playerId}.json`);
+  if (!index || index.open.length === 0) return [];
+  const results: LiveResult[] = [];
+  const stillOpen: OpenBet[] = [];
+  for (const bet of index.open) {
+    if (now < liveStartsAt(bet.raceNo) + LIVE_RUN_MS) {
+      stillOpen.push(bet);
+      continue;
+    }
+    // Aynı bahis iki kez ödenmesin: "ödendi" kaydı ikinci kez oluşturulamaz.
+    const claim = await writeJson(db, `paid/${playerId}-${bet.raceNo}.json`, { at: now }, false);
+    if (claim.error) continue;
+    const order = liveOrder(bet.raceNo);
+    const winner = order[0] ?? 0;
+    const won = bet.kind === "win" ? winner === bet.horse : order.slice(0, 3).includes(bet.horse);
+    const odd = bet.kind === "win" ? (HORSES[bet.horse]?.odd ?? 0) : (placeOdds()[bet.horse] ?? 0);
+    const payout = won ? Math.round(bet.stake * odd) : 0;
+    if (payout > 0) {
+      const { error } = await db.rpc("add_points", { p_player: playerId, p_amount: payout });
+      if (error) throw new Error(error.message);
+    }
+    results.push({ ...bet, won, payout, winner });
+  }
+  await writeJson(db, `p/${playerId}.json`, { open: stillOpen }, true);
+  return results;
+}
+
+let betsCache: { raceNo: number; at: number; bets: LiveBetView[] } | null = null;
+
+async function loadRaceBets(db: Db, raceNo: number, now: number): Promise<LiveBetView[]> {
+  if (betsCache && betsCache.raceNo === raceNo && now - betsCache.at < 3000) return betsCache.bets;
+  const { data: files } = await db.storage.from("live").list(`r/${raceNo}`, { limit: 60 });
+  const bets = (
+    await Promise.all((files ?? []).map((f) => readJson<LiveBetView>(db, `r/${raceNo}/${f.name}`)))
+  ).filter((b): b is LiveBetView => !!b);
+  betsCache = { raceNo, at: now, bets };
+  return bets;
+}
+
+export const getLiveRace = createServerFn({ method: "GET" }).handler(async () => {
+  const viewer = await requireViewer();
+  const db = await admin();
+  await ensureLiveBucket(db);
+  const now = Date.now();
+  const raceNo = liveRaceNo(now);
+  const state = liveState(now);
+  const settled = viewer.isAdmin ? [] : await settleLiveBets(db, viewer.id, now);
+  const { data: me } = await db.from("players").select("balance").eq("id", viewer.id).maybeSingle();
+  const bets = await loadRaceBets(db, raceNo, now);
+  const mine = viewer.isAdmin ? null : ((await readJson<{ open: OpenBet[] }>(db, `p/${viewer.id}.json`))?.open.find((b) => b.raceNo === raceNo) ?? null);
+  // Yarış başlamadan sıralama kimseye verilmez.
+  const order = state === "betting" ? null : liveOrder(raceNo);
+  const history = Array.from({ length: 8 }, (_, i) => raceNo - 1 - i).map((n) => ({ raceNo: n, winner: liveOrder(n)[0] ?? 0 }));
+  return {
+    viewer: { ...viewer, balance: me ? Number(me.balance) : viewer.balance },
+    now,
+    raceNo,
+    state,
+    order,
+    bets,
+    mine,
+    settled,
+    history,
+  };
+});
+
+export const placeLiveBet = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z
+      .object({
+        horse: z.number().int().min(0).max(HORSES.length - 1),
+        stake: z.number().int().min(1).max(RACE_MAX_STAKE),
+        kind: z.enum(["win", "place"]),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const viewer = await requireViewer();
+    if (viewer.isAdmin) return { ok: false as const, error: "Yöneticiler yarışa katılamaz." };
+    const db = await admin();
+    await ensureLiveBucket(db);
+    const now = Date.now();
+    const raceNo = liveRaceNo(now);
+    if (liveState(now) !== "betting") return { ok: false as const, error: "Bahisler kapandı, sıradaki yarışı bekle." };
+    // Yarış başına tek bahis: dosya zaten varsa yükleme reddedilir.
+    const view: LiveBetView = { name: viewer.name, horse: data.horse, kind: data.kind, stake: data.stake };
+    const claim = await writeJson(db, `r/${raceNo}/${viewer.id}.json`, view, false);
+    if (claim.error) return { ok: false as const, error: "Bu yarışa zaten oynadın." };
+    const paid = await changeBalance(db, viewer.id, -data.stake);
+    if (!paid.ok) {
+      await db.storage.from("live").remove([`r/${raceNo}/${viewer.id}.json`]);
+      return { ok: false as const, error: "Puanın yetmiyor." };
+    }
+    const index = (await readJson<{ open: OpenBet[] }>(db, `p/${viewer.id}.json`)) ?? { open: [] };
+    index.open.push({ raceNo, horse: data.horse, stake: data.stake, kind: data.kind });
+    const saved = await writeJson(db, `p/${viewer.id}.json`, index, true);
+    if (saved.error) {
+      await changeBalance(db, viewer.id, data.stake);
+      await db.storage.from("live").remove([`r/${raceNo}/${viewer.id}.json`]);
+      return { ok: false as const, error: "Bahis kaydedilemedi, puanın iade edildi." };
+    }
+    betsCache = null;
+    return { ok: true as const, balance: paid.balance };
   });
 
 /* ---------------- At yarışı ---------------- */
@@ -1371,4 +1554,3 @@ export const getAdminStats = createServerFn({ method: "GET" }).handler(async ():
       : null,
   };
 });
-
