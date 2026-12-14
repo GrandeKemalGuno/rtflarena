@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  getBanners,
   getBoard,
   placeCoupon,
   type MatchDTO,
@@ -41,7 +42,10 @@ import {
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
-  loader: () => getBoard(),
+  loader: async () => {
+    const [board, banners] = await Promise.all([getBoard(), getBanners().catch(() => [])]);
+    return { ...board, banners };
+  },
   head: () => ({
     meta: [
       { title: "RTFL Arena — Maç Tahminleri" },
@@ -237,6 +241,11 @@ function HomePage() {
   return (
     <div className="min-h-screen pb-24 lg:pb-10">
       <SiteHeader viewer={board.viewer} showBanner />
+      {board.banners.length > 0 && (
+        <div className="mx-auto max-w-6xl px-4 pt-6">
+          <MatchDayBanners banners={board.banners} />
+        </div>
+      )}
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[1fr_340px]">
         <section aria-labelledby="matches-title" className="space-y-4">
           <div className="flex items-center gap-3">
@@ -494,6 +503,47 @@ function HomePage() {
         </a>
       )}
     </div>
+  );
+}
+
+/** Maç günü görselleri: birden fazlaysa kendiliğinden döner. */
+function MatchDayBanners({ banners }: { banners: { id: string; url: string; title: string }[] }) {
+  const [i, setI] = useState(0);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (banners.length < 2 || paused) return;
+    const id = window.setInterval(() => setI((n) => (n + 1) % banners.length), 6000);
+    return () => window.clearInterval(id);
+  }, [banners.length, paused]);
+  const current = banners[i % banners.length];
+  if (!current) return null;
+  return (
+    <section
+      aria-label="Maç günü"
+      className="match-card relative overflow-hidden"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      <img key={current.id} src={current.url} alt={current.title || "Maç günü görseli"} className="block h-auto w-full" />
+      {current.title && (
+        <p className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-4 pt-8 pb-3 font-display text-lg">
+          {current.title}
+        </p>
+      )}
+      {banners.length > 1 && (
+        <div className="absolute top-3 right-3 flex gap-1.5">
+          {banners.map((b, n) => (
+            <button
+              key={b.id}
+              type="button"
+              aria-label={`${n + 1}. görsel`}
+              onClick={() => setI(n)}
+              className={`size-2.5 rounded-full border border-white/70 ${n === i % banners.length ? "bg-white" : "bg-black/40"}`}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
