@@ -623,6 +623,115 @@ export const placeLiveBet = createServerFn({ method: "POST" })
     return { ok: true as const, balance: paid.balance };
   });
 
+/* ---------------- Maç günü görselleri ---------------- */
+
+export type BannerDTO = { id: string; url: string; title: string; until: string | null; createdAt: string };
+type BannerRecord = { id: string; file: string; title: string; until: string | null; createdAt: string };
+const BANNER_MANIFEST = "manifest.json";
+
+async function ensureBannerBucket(db: Db) {
+  const bucket = await db.storage.getBucket("banners");
+  if (bucket.error) {
+    const created = await db.storage.createBucket("banners", { public: true });
+    if (created.error && !/exist/i.test(created.error.message)) throw new Error("Görsel deposu hazırlanamadı.");
+  }
+}
+
+async function readBanners(db: Db): Promise<BannerRecord[]> {
+  try {
+    await ensureBannerBucket(db);
+    const file = await db.storage.from("banners").download(BANNER_MANIFEST);
+    if (!file.data) return [];
+    const parsed = JSON.parse(await file.data.text()) as BannerRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function toBannerDTO(db: Db, r: BannerRecord): BannerDTO {
+  return {
+    id: r.id,
+    url: db.storage.from("banners").getPublicUrl(r.file).data.publicUrl,
+    title: r.title,
+    until: r.until,
+    createdAt: r.createdAt,
+  };
+}
+
+/** Ana sayfada gösterilen, süresi dolmamış maç günü görselleri (yeniden eskiye). */
+export const getBanners = createServerFn({ method: "GET" }).handler(async () => {
+  await requireViewer();
+  const db = await admin();
+  const now = Date.now();
+  return (await readBanners(db))
+    .filter((r) => !r.until || new Date(r.until).getTime() > now)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((r) => toBannerDTO(db, r));
+});
+
+/** Yönetim paneli: süresi dolanlar dahil tüm görseller. */
+export const getAllBanners = createServerFn({ method: "GET" }).handler(async () => {
+  await requireAdmin();
+  const db = await admin();
+  return (await readBanners(db))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((r) => toBannerDTO(db, r));
+});
+
+export const addBanner = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z
+      .object({
+        image: z.string().startsWith("data:image/").max(2_500_000),
+        title: z.string().trim().max(80),
+        until: z.string().datetime().nullable(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const match = /^data:(image\/(?:webp|png|jpeg));base64,(.+)$/.exec(data.image);
+    const contentType = match?.[1];
+    const b64 = match?.[2];
+    if (!contentType || !b64) return { ok: false as const, error: "Geçersiz resim." };
+    await ensureBannerBucket(db);
+    const id = `${Date.now()}`;
+    const file = `img-${id}.${contentType === "image/png" ? "png" : contentType === "image/jpeg" ? "jpg" : "webp"}`;
+    const up = await db.storage
+      .from("banners")
+      .upload(file, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), { contentType, upsert: false, cacheControl: "3600" });
+    if (up.error) return { ok: false as const, error: "Görsel yüklenemedi." };
+    const list = await readBanners(db);
+    list.push({ id, file, title: data.title, until: data.until, createdAt: new Date().toISOString() });
+    const saved = await db.storage
+      .from("banners")
+      .upload(BANNER_MANIFEST, JSON.stringify(list), { contentType: "application/json", upsert: true, cacheControl: "0" });
+    if (saved.error) {
+      await db.storage.from("banners").remove([file]);
+      return { ok: false as const, error: "Görsel kaydedilemedi." };
+    }
+    return { ok: true as const };
+  });
+
+export const deleteBanner = createServerFn({ method: "POST" })
+  .inputValidator((data) => z.object({ id: z.string().regex(/^\d{10,16}$/) }).parse(data))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    const list = await readBanners(db);
+    const target = list.find((r) => r.id === data.id);
+    if (!target) return { ok: false as const, error: "Görsel bulunamadı." };
+    const rest = list.filter((r) => r.id !== data.id);
+    const saved = await db.storage
+      .from("banners")
+      .upload(BANNER_MANIFEST, JSON.stringify(rest), { contentType: "application/json", upsert: true, cacheControl: "0" });
+    if (saved.error) return { ok: false as const, error: "Görsel silinemedi." };
+    await db.storage.from("banners").remove([target.file]);
+    return { ok: true as const };
+  });
+
 /* ---------------- Sezonlar ---------------- */
 
 export type SeasonRecord = {
