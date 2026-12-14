@@ -1,1321 +1,767 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Plus, Trash2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Star, X } from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { CouponCard } from "@/components/coupon-card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
 import { SiteHeader } from "@/components/site-header";
 import { TeamLogo } from "@/components/team-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  addArchivedMatch,
-  addBanner,
-  deleteBanner,
-  getAllBanners,
-  type BannerDTO,
-  resetSeason,
-  addExtra,
-  addMatch,
-  addPoints,
-  addTeam,
-  cancelMatch,
-  deleteArchivedMatch,
-  deleteMatch,
-  deleteMember,
-  deleteTeam,
-  getAdminBoard,
-  getAdminStats,
-  getArchive,
-  removeExtra,
-  setFavorite,
-  setKickoff,
-  settleMatch,
-  type AdminCouponDTO,
-  type AdminLoginDTO,
-  type AdminStatsDTO,
-  type ArchivedMatchDTO,
+  getBanners,
+  getBoard,
+  placeCoupon,
   type MatchDTO,
-  type MemberDTO,
   type TeamDTO,
 } from "@/lib/bet.functions";
-import { formatKickoff, formatPoints, shiftKickoff, toLocalInput } from "@/lib/format";
-import { fileToLogoDataUrl } from "@/lib/logo";
+import { countdownParts, formatKickoff, formatOdd, formatPoints } from "@/lib/format";
+import { MARKET_GROUPS, optionLabel, potentialWin, totalOdds } from "@/lib/markets";
 import {
-  EXTRA_NONE,
-  MARKET_GROUPS,
-  MAX_EXTRA_OPTIONS,
-  MIN_EXTRA_OPTIONS,
-  parseOdd,
-  type MarketGroup,
-} from "@/lib/markets";
+  dueReminders,
+  EXTRA_MARKET,
+  filterMatches,
+  leagueOptions,
+  NO_FILTERS,
+  reminderKey,
+  type MatchFilters,
+  type WhenFilter,
+} from "@/lib/match-filters";
+import { cn } from "@/lib/utils";
 
-export const Route = createFileRoute("/yonetim")({
-      loader: async () => {
-    const [board, archive, stats, banners] = await Promise.all([
-      getAdminBoard(),
-      getArchive(),
-      getAdminStats(),
-      getAllBanners(),
-    ]);
-    return { ...board, archivedMatches: archive.matches, stats, banners };
+export const Route = createFileRoute("/")({
+  loader: async () => {
+    const [board, banners] = await Promise.all([getBoard(), getBanners().catch(() => [])]);
+    return { ...board, banners };
   },
   head: () => ({
     meta: [
-      { title: "Yönetim — RTFL Arena" },
-      { name: "description", content: "RTFL Arena yönetim sayfası: takım, maç ve sonuç girişi." },
-      { name: "robots", content: "noindex" },
-      { property: "og:title", content: "Yönetim — RTFL Arena" },
-      { property: "og:description", content: "Takım, maç ve sonuç girişi." },
+      { title: "RTFL Arena — Maç Tahminleri" },
+      { name: "description", content: "RTFL Arena: RTFL oyuncuları için ücretsiz, puanla oynanan maç tahmin simülasyonu." },
+      { property: "og:title", content: "RTFL Arena — Maç Tahminleri" },
+      { property: "og:description", content: "RTFL oyuncuları için ücretsiz, puanla oynanan maç tahmin simülasyonu." },
       { property: "og:type", content: "website" },
+      { property: "og:image", content: "https://rtflarena.lovable.app/og.png" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { name: "twitter:image", content: "https://rtflarena.lovable.app/og.png" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: AdminPage,
+  component: HomePage,
 });
 
-const selectClass =
-  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
-function StatsPanel({ stats }: { stats: AdminStatsDTO }) {
-  return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <section aria-labelledby="top-match-title" className="rounded-xl border border-red-400/35 bg-card p-4">
-        <h2 id="top-match-title" className="text-sm font-semibold text-muted-foreground">
-          En çok bahis oynanan maç
-        </h2>
-        {stats.topMatch ? (
-          <p className="mt-2 text-lg font-semibold text-accent">
-            {stats.topMatch.homeName} – {stats.topMatch.awayName}
-            <span className="ml-2 text-sm font-normal text-muted-foreground">
-              ({stats.topMatch.betCount} bahis)
-            </span>
-          </p>
-        ) : (
-          <p className="mt-2 text-sm text-muted-foreground">Henüz veri yok.</p>
-        )}
-      </section>
-      <section aria-labelledby="top-coupon-title" className="rounded-xl border border-red-400/35 bg-card p-4">
-        <h2 id="top-coupon-title" className="text-sm font-semibold text-muted-foreground">
-          En yüksek oranlı kazanan kupon
-        </h2>
-        {stats.topCoupon ? (
-          <>
-            <p className="mt-2 text-lg font-semibold text-accent">
-              {stats.topCoupon.totalOdds}x
-              <span className="ml-2 text-sm font-normal text-muted-foreground">
-                {stats.topCoupon.playerName} · {formatPoints(stats.topCoupon.stake)} puan yatırdı ·{" "}
-                {formatPoints(stats.topCoupon.payout)} puan kazandı
-              </span>
-            </p>
-            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-              {stats.topCoupon.selections.map((s) => (
-                <li key={s.id}>
-                  {s.homeName} – {s.awayName}: {s.label ?? s.marketKey} ({s.odd}x)
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="mt-2 text-sm text-muted-foreground">Henüz kazanan kupon yok.</p>
-        )}
-      </section>
-    </div>
-  );
+type Slip = Record<string, string>;
+
+const NOTIFIED_KEY = "rtfl-match-reminders";
+const filterSelectClass =
+  "h-9 w-full rounded-lg border border-border bg-secondary px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
+
+function isOpen(match: MatchDTO, now: number): boolean {
+  return match.homeScore === null && !match.cancelled && new Date(match.kickoff).getTime() > now;
 }
-function AdminPage() {
+
+function HomePage() {
   const board = Route.useLoaderData();
+  const isAdmin = board.viewer.isAdmin;
   const router = useRouter();
+  const place = useServerFn(placeCoupon);
+  const [slip, setSlip] = useState<Slip>({});
+
+  // Sonuçlanan kuponlar için bildirim: daha önce haber verilmemiş kazanan/kaybeden kuponları bir kez gösterir.
+  useEffect(() => {
+    if (board.viewer.isAdmin) return;
+    const storeKey = `rtfl-seen-${board.viewer.id}`;
+    try {
+      const settled = board.coupons.filter((c) => c.status === "won" || c.status === "lost");
+      const raw = localStorage.getItem(storeKey);
+      if (raw === null) {
+        // İlk ziyaret: eski kuponlar için bildirim yağdırma.
+        localStorage.setItem(storeKey, JSON.stringify(settled.map((c) => c.id)));
+        return;
+      }
+      const seen = new Set<string>(JSON.parse(raw) as string[]);
+      const fresh = settled.filter((c) => !seen.has(c.id));
+      if (fresh.length === 0) return;
+      const won = fresh.filter((c) => c.status === "won");
+      const lost = fresh.length - won.length;
+      const gain = won.reduce((sum, c) => sum + c.payout - c.stake, 0);
+      if (won.length > 0) {
+        toast.success(`🎉 ${won.length} kuponun tuttu, +${formatPoints(gain)} puan!`, { duration: 8000 });
+      }
+      if (lost > 0) toast(`😢 ${lost} kuponun yattı, bir dahaki sefere!`, { duration: 8000 });
+      localStorage.setItem(storeKey, JSON.stringify([...seen, ...fresh.map((c) => c.id)].slice(-200)));
+    } catch {
+      // tarayıcı depolaması kapalıysa bildirim gösterilmez
+    }
+  }, [board.coupons, board.viewer.id, board.viewer.isAdmin]);
+
+  // Paylaşılan kupondan "Bu kuponu sen de oyna" ile gelindiyse seçimleri listeye ekle.
+  useEffect(() => {
+    const raw = sessionStorage.getItem("rtfl-import-slip");
+    if (!raw) return;
+    sessionStorage.removeItem("rtfl-import-slip");
+    try {
+      const wanted = JSON.parse(raw) as { matchId: string; key: string }[];
+      const t = Date.now();
+      const next: Slip = {};
+      for (const w of wanted) {
+        const m = board.matches.find((x) => x.id === w.matchId);
+        if (m && isOpen(m, t) && m.odds[w.key] !== undefined) next[w.matchId] = w.key;
+      }
+      const added = Object.keys(next).length;
+      if (added === 0) {
+        toast.error("Bu kupondaki maçların hepsi başlamış, eklenemedi.");
+      } else {
+        setSlip(next);
+        toast.success(
+          added === wanted.length ? "Kupon tahmin listene eklendi." : `${added} maç eklendi, başlamış maçlar atlandı.`,
+        );
+      }
+    } catch {
+      // bozuk veri: görmezden gel
+    }
+  }, [board.matches]);
+  const [stake, setStake] = useState("50");
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [ticking, setTicking] = useState(false);
+
+  useEffect(() => {
+    setTicking(true);
+    setNow(Date.now());
+    // Sayfanın geneli 15 saniyede bir güncellenir; saniye sayacı her kartın kendi içinde döner.
+    const id = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const teams = useMemo(() => new Map(board.teams.map((t) => [t.id, t])), [board.teams]);
-  const refresh = () => router.invalidate();
+  const [filters, setFilters] = useState<MatchFilters>(NO_FILTERS);
+  const leagues = useMemo(() => leagueOptions(board.matches), [board.matches]);
+  const visible = filterMatches(board.matches, filters, now);
+  const filtered = filters.league !== "" || filters.when !== "all" || filters.market !== "";
+  const hasExtras = board.matches.some((m) => m.extras.length > 0);
+
+  // Maç başlamak üzereyken bir kez bildirim gösterir; aynı ziyarette tekrar etmez.
+  const notified = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!ticking) return;
+    if (!notified.current) {
+      let saved: unknown = [];
+      try {
+        saved = JSON.parse(window.sessionStorage.getItem(NOTIFIED_KEY) ?? "[]");
+      } catch {
+        saved = [];
+      }
+      notified.current = new Set(Array.isArray(saved) ? saved.filter((x) => typeof x === "string") : []);
+    }
+    const due = dueReminders(board.matches, now, notified.current);
+    if (due.length === 0) return;
+    for (const m of due) {
+      notified.current.add(reminderKey(m));
+      const minutes = Math.max(1, Math.ceil((new Date(m.kickoff).getTime() - now) / 60_000));
+      toast.info(`${teams.get(m.homeTeamId)?.name ?? "?"} – ${teams.get(m.awayTeamId)?.name ?? "?"} başlamak üzere`, {
+        description: `Maçın başlamasına ${minutes} dakika kaldı. Tahminini göndermeyi unutma!`,
+        duration: 15_000,
+      });
+    }
+    try {
+      window.sessionStorage.setItem(NOTIFIED_KEY, JSON.stringify([...notified.current]));
+    } catch {
+      // Depolama kapalıysa bildirim yalnızca bu sayfa açıkken tekrar etmez.
+    }
+  }, [now, ticking, board.matches, teams]);
+
+  const picks = board.matches.flatMap((m) => {
+    const key = slip[m.id];
+    const odd = key ? m.odds[key] : undefined;
+    return key && odd !== undefined && isOpen(m, now) ? [{ match: m, key, odd }] : [];
+  });
+  const odds = picks.map((p) => p.odd);
+  const stakeValue = /^\d+$/.test(stake.trim()) ? Number(stake.trim()) : 0;
+
+  const toggle = useCallback((matchId: string, key: string) => {
+    setSlip((prev) => {
+      const next = { ...prev };
+      if (next[matchId] === key) delete next[matchId];
+      else next[matchId] = key;
+      return next;
+    });
+  }, []);
+
+  const [confirming, setConfirming] = useState(false);
+
+  /** Önce kontrol eder, sonra onay penceresini açar. */
+  function askConfirm() {
+    if (picks.length === 0) return;
+    if (stakeValue < 1) {
+      toast.error("Kullanmak istediğin puanı tam sayı olarak gir.");
+      return;
+    }
+    if (stakeValue > board.viewer.balance) {
+      toast.error("Puanın yetmiyor.");
+      return;
+    }
+    setConfirming(true);
+  }
+
+  async function submit() {
+    setConfirming(false);
+    setBusy(true);
+    try {
+      const res = await place({
+        data: { stake: stakeValue, picks: picks.map((p) => ({ matchId: p.match.id, key: p.key })) },
+      });
+      if (res.ok) {
+        toast.success("Tahmin gönderildi. Bol şans!");
+        setSlip({});
+      } else {
+        toast.error(res.error);
+      }
+      await router.invalidate();
+    } catch {
+      toast.error("Tahmin gönderilemedi, tekrar dene.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="min-h-screen pb-10">
-      <SiteHeader viewer={board.viewer} />
-      <main className="mx-auto max-w-6xl space-y-8 px-4 py-6">
-        <h1 className="text-2xl text-accent">Yönetim</h1>
-        <StatsPanel stats={board.stats} />
-        <div className="grid gap-6 lg:grid-cols-2">
-          <TeamsPanel teams={board.teams} onChange={refresh} />
-          <MatchForm teams={board.teams} onChange={refresh} />
+    <div className="min-h-screen pb-24 lg:pb-10">
+      <SiteHeader viewer={board.viewer} showBanner />
+      {board.banners.length > 0 && (
+        <div className="mx-auto max-w-6xl px-4 pt-6">
+          <MatchDayBanners banners={board.banners} />
         </div>
-        <section aria-labelledby="admin-matches" className="rounded-xl border border-red-400/35 bg-card p-4">
-          <h2 id="admin-matches" className="text-xl text-accent">
-            Maçlar
-          </h2>
+      )}
+      <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[1fr_340px]">
+        <section aria-labelledby="matches-title" className="space-y-4">
+          <div className="flex items-center gap-3">
+            <h1 id="matches-title" className="text-2xl text-foreground">
+              Maçlar
+            </h1>
+            <span className="h-px flex-1 bg-gradient-to-r from-primary/60 to-transparent" />
+            {board.matches.length > 0 && (
+              <span className="rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
+                {filtered ? `${visible.length} / ${board.matches.length}` : board.matches.length} maç
+              </span>
+            )}
+          </div>
+          {board.matches.length > 0 && (
+            <div className="match-card grid gap-3 p-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="f-league" className="text-xs text-muted-foreground">Lig</Label>
+                <select
+                  id="f-league"
+                  className={filterSelectClass}
+                  value={filters.league}
+                  onChange={(e) => setFilters((f) => ({ ...f, league: e.target.value }))}
+                >
+                  <option value="">Tüm ligler</option>
+                  {leagues.map((l) => (
+                    <option key={l} value={l}>{l}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="f-when" className="text-xs text-muted-foreground">Başlama saati</Label>
+                <select
+                  id="f-when"
+                  className={filterSelectClass}
+                  value={filters.when}
+                  onChange={(e) => setFilters((f) => ({ ...f, when: e.target.value as WhenFilter }))}
+                >
+                  <option value="all">Hepsi</option>
+                  <option value="today">Bugün</option>
+                  <option value="tomorrow">Yarın</option>
+                  <option value="week">Önümüzdeki 7 gün</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="f-market" className="text-xs text-muted-foreground">Tahmin türü</Label>
+                <select
+                  id="f-market"
+                  className={filterSelectClass}
+                  value={filters.market}
+                  onChange={(e) => setFilters((f) => ({ ...f, market: e.target.value }))}
+                >
+                  <option value="">Tüm türler</option>
+                  {MARKET_GROUPS.map((g) => (
+                    <option key={g.id} value={g.id}>{g.title}</option>
+                  ))}
+                  {hasExtras && <option value={EXTRA_MARKET}>Ekstra tahmin</option>}
+                </select>
+              </div>
+            </div>
+          )}
           {board.matches.length === 0 ? (
-            <p className="mt-2 text-sm text-muted-foreground">Henüz maç yok.</p>
+            <p className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground">
+              Fikstür açıklanmadı
+            </p>
+          ) : visible.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground">
+              <p>Bu filtrelere uyan maç yok.</p>
+              <Button variant="link" onClick={() => setFilters(NO_FILTERS)}>Filtreleri temizle</Button>
+            </div>
           ) : (
-            <ul className="mt-3 divide-y divide-border">
-              {board.matches.map((m) => (
-                <MatchRow
-                  key={m.id}
-                  match={m}
-                  home={teams.get(m.homeTeamId)}
-                  away={teams.get(m.awayTeamId)}
-                  onChange={refresh}
-                />
-              ))}
-            </ul>
+            visible.map((m) => (
+              <MatchCard
+                key={m.id}
+                match={m}
+                home={teams.get(m.homeTeamId)}
+                away={teams.get(m.awayTeamId)}
+                open={isOpen(m, now)}
+                canPick={!isAdmin}
+                picks={board.picks[m.id] ?? NO_PICKS}
+                winners={board.winners[m.id] ?? NO_NAMES}
+                revealed={board.revealed[m.id] ?? NO_REVEALED}
+                now={now}
+                live={ticking}
+                selected={slip[m.id]}
+                onPick={toggle}
+              />
+            ))
           )}
         </section>
-        <BannerPanel banners={board.banners} onChange={refresh} />
-        <ArchivePanel matches={board.archivedMatches} teams={board.teams} onChange={refresh} />
-        <SeasonPanel onChange={refresh} />
-        <CouponsPanel coupons={board.allCoupons} />
-        <MembersPanel members={board.members} onChange={refresh} />
-        <AdminLoginsPanel logins={board.adminLogins} />
+
+        <aside className="space-y-6">
+          {isAdmin ? (
+            <section className="match-card space-y-2 p-5 lg:sticky lg:top-4">
+              <h2 className="text-lg text-primary">Yönetici modu</h2>
+              <p className="text-sm text-muted-foreground">
+                Maç sonuçlarını sen girdiğin için tahmin gönderemezsin. Maçları ve üyeleri{" "}
+                <Link to="/yonetim" className="font-semibold text-primary underline-offset-4 hover:underline">
+                  Yönetim
+                </Link>{" "}
+                sayfasından yönetebilirsin.
+              </p>
+            </section>
+          ) : (
+          <section
+            id="kupon"
+            aria-labelledby="slip-title"
+            className="match-card overflow-hidden lg:sticky lg:top-4"
+          >
+            <div className="kilim-border" />
+            <div className="space-y-4 p-4">
+              <h2 id="slip-title" className="text-lg text-foreground">
+                Tahmin Listem
+              </h2>
+              {picks.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Tahmin listene eklemek için bir puan çarpanına dokun.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {picks.map((p) => (
+                    <li
+                      key={p.match.id}
+                      className="flex items-start gap-2 rounded-xl border border-border bg-secondary p-2.5 text-sm"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold">
+                          {teams.get(p.match.homeTeamId)?.name} – {teams.get(p.match.awayTeamId)?.name}
+                        </p>
+                        <p className="text-muted-foreground">{optionLabel(p.key, p.match.extras)}</p>
+                      </div>
+                      <span className="font-bold text-accent">{formatOdd(p.odd)}x</span>
+                      <button
+                        type="button"
+                        onClick={() => toggle(p.match.id, p.key)}
+                        aria-label="Tahmin listesinden çıkar"
+                        className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="space-y-2">
+                <Label htmlFor="stake">Kullanılacak Puan</Label>
+                <Input
+                  id="stake"
+                  inputMode="numeric"
+                  value={stake}
+                  onChange={(e) => setStake(e.target.value)}
+                />
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[50, 100, 500].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setStake(String(v))}
+                      className={cn(
+                        "rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors",
+                        stakeValue === v
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border bg-secondary hover:border-primary/60",
+                      )}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setStake(String(Math.floor(board.viewer.balance)))}
+                    className="rounded-lg border border-accent/50 bg-accent/10 px-2 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/20"
+                  >
+                    Hepsi
+                  </button>
+                </div>
+              </div>
+              <dl className="space-y-1 text-sm">
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Toplam Puan Çarpanı</dt>
+                  <dd className="font-bold">{picks.length ? `${formatOdd(totalOdds(odds))}x` : "—"}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Kazanılacak Puan</dt>
+                  <dd className="font-bold text-accent">
+                    {picks.length ? formatPoints(potentialWin(stakeValue, odds)) : "—"}
+                  </dd>
+                </div>
+              </dl>
+              <Button className="w-full" size="lg" disabled={busy || picks.length === 0} onClick={askConfirm}>
+                {busy ? "Gönderiliyor…" : "Tahmini Gönder"}
+              </Button>
+              <Link to="/nasil-oynanir" className="block text-center text-xs text-muted-foreground hover:text-primary">
+                Nasıl oynanır?
+              </Link>
+              <AlertDialog open={confirming} onOpenChange={setConfirming}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Tahmini gönderiyor musun?</AlertDialogTitle>
+                    <AlertDialogDescription>Gönderilen tahmin geri alınamaz.</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <ul className="space-y-1.5 text-sm">
+                    {picks.map((p) => (
+                      <li key={p.match.id} className="flex justify-between gap-2 rounded-lg bg-secondary px-3 py-2">
+                        <span className="min-w-0 truncate">
+                          {teams.get(p.match.homeTeamId)?.name} – {teams.get(p.match.awayTeamId)?.name}
+                          <span className="text-muted-foreground"> · {optionLabel(p.key, p.match.extras)}</span>
+                        </span>
+                        <span className="shrink-0 font-semibold">{formatOdd(p.odd)}x</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <dl className="grid grid-cols-3 gap-2 text-center text-sm">
+                    <div className="rounded-lg bg-secondary p-2">
+                      <dt className="text-xs text-muted-foreground">Puan</dt>
+                      <dd className="font-bold">{formatPoints(stakeValue)}</dd>
+                    </div>
+                    <div className="rounded-lg bg-secondary p-2">
+                      <dt className="text-xs text-muted-foreground">Çarpan</dt>
+                      <dd className="font-bold">{formatOdd(totalOdds(odds))}x</dd>
+                    </div>
+                    <div className="rounded-lg bg-secondary p-2">
+                      <dt className="text-xs text-muted-foreground">Kazanç</dt>
+                      <dd className="font-bold text-accent">{formatPoints(potentialWin(stakeValue, odds))}</dd>
+                    </div>
+                  </dl>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Vazgeç</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void submit()}>Evet, gönder</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
+          </section>
+          )}
+
+          {!isAdmin && (
+          <p className="text-center text-sm text-muted-foreground">
+            Gönderdiğin tahminler{" "}
+            <Link to="/tahminlerim" className="font-semibold text-accent underline-offset-4 hover:underline">
+              Tahminlerim
+            </Link>{" "}
+            sayfasında.
+          </p>
+          )}
+        </aside>
       </main>
+
+      {picks.length > 0 && (
+        <a
+          href="#kupon"
+          className="fixed inset-x-3 bottom-3 flex items-center justify-between rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg lg:hidden"
+        >
+          <span>{picks.length} maç listede</span>
+          <span>Çarpan {formatOdd(totalOdds(odds))}x · Listeye git</span>
+        </a>
+      )}
     </div>
   );
 }
-/** Fotoğrafı en fazla 1600 piksel genişliğe küçültüp webp yapar (oran korunur). */
-async function shrinkBanner(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / bitmap.width);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("canvas");
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/webp", 0.88);
-}
 
-function BannerPanel({ banners, onChange }: { banners: BannerDTO[]; onChange: () => Promise<void> }) {
-  const add = useServerFn(addBanner);
-  const remove = useServerFn(deleteBanner);
-  const [busy, setBusy] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
-
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const fd = new FormData(form);
-    const file = fd.get("image");
-    const title = String(fd.get("title") ?? "").trim();
-    const untilRaw = String(fd.get("until") ?? "");
-    if (!(file instanceof File) || file.size === 0) {
-      toast.error("Bir görsel seç.");
-      return;
-    }
-    const until = untilRaw ? new Date(untilRaw) : null;
-    if (until && Number.isNaN(until.getTime())) {
-      toast.error("Bitiş tarihi geçersiz.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const image = await shrinkBanner(file);
-      const res = await add({ data: { image, title, until: until ? until.toISOString() : null } });
-      if (res.ok) {
-        toast.success("Görsel ana sayfaya eklendi.");
-        form.reset();
-      } else {
-        toast.error(res.error);
-      }
-      await onChange();
-    } catch {
-      toast.error("Görsel eklenemedi. Başka bir dosya dene.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onRemove(id: string) {
-    setRemoving(id);
-    try {
-      const res = await remove({ data: { id } });
-      if (res.ok) toast.success("Görsel silindi.");
-      else toast.error(res.error);
-      await onChange();
-    } catch {
-      toast.error("Görsel silinemedi.");
-    } finally {
-      setRemoving(null);
-    }
-  }
-
+/** Maç günü görselleri: birden fazlaysa kendiliğinden döner. */
+function MatchDayBanners({ banners }: { banners: { id: string; url: string; title: string }[] }) {
+  const [i, setI] = useState(0);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (banners.length < 2 || paused) return;
+    const id = window.setInterval(() => setI((n) => (n + 1) % banners.length), 6000);
+    return () => window.clearInterval(id);
+  }, [banners.length, paused]);
+  const current = banners[i % banners.length];
+  if (!current) return null;
   return (
-    <section className="rounded-xl border border-red-400/35 bg-card p-4">
-      <h2 className="text-lg">🖼️ Maç günü görselleri</h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Eklediğin görseller ana sayfada, maçların üstünde görünür. Birden fazla görsel varsa kendiliğinden döner.
-      </p>
-      <form onSubmit={onSubmit} noValidate className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1 sm:col-span-2">
-          <Label htmlFor="banner-image">Görsel</Label>
-          <Input id="banner-image" name="image" type="file" accept="image/*" />
+    <section
+      aria-label="Maç günü"
+      className="match-card relative overflow-hidden"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      <img key={current.id} src={current.url} alt={current.title || "Maç günü görseli"} className="block h-auto w-full" />
+      {current.title && (
+        <p className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-4 pt-8 pb-3 font-display text-lg">
+          {current.title}
+        </p>
+      )}
+      {banners.length > 1 && (
+        <div className="absolute top-3 right-3 flex gap-1.5">
+          {banners.map((b, n) => (
+            <button
+              key={b.id}
+              type="button"
+              aria-label={`${n + 1}. görsel`}
+              onClick={() => setI(n)}
+              className={`size-2.5 rounded-full border border-white/70 ${n === i % banners.length ? "bg-white" : "bg-black/40"}`}
+            />
+          ))}
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="banner-title">Başlık (isteğe bağlı)</Label>
-          <Input id="banner-title" name="title" maxLength={80} placeholder="ör. Derbi günü!" />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="banner-until">Yayından kalkacağı tarih (isteğe bağlı)</Label>
-          <Input id="banner-until" name="until" type="datetime-local" />
-        </div>
-        <div className="sm:col-span-2">
-          <Button type="submit" disabled={busy}>
-            <Plus /> {busy ? "Yükleniyor…" : "Görseli ekle"}
-          </Button>
-        </div>
-      </form>
-      {banners.length > 0 && (
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-          {banners.map((b) => {
-            const expired = b.until !== null && new Date(b.until).getTime() <= Date.now();
-            return (
-              <li key={b.id} className="overflow-hidden rounded-xl border border-border bg-background/30">
-                <img src={b.url} alt={b.title || "Maç günü görseli"} loading="lazy" className="block h-32 w-full object-cover" />
-                <div className="flex items-center justify-between gap-2 p-2.5 text-sm">
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold">{b.title || "Başlıksız"}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {expired ? "⏹ Süresi doldu" : b.until ? `Bitiş: ${formatKickoff(b.until)}` : "Süresiz yayında"}
-                    </span>
-                  </span>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="icon"
-                    aria-label="Görseli sil"
-                    disabled={removing === b.id}
-                    onClick={() => void onRemove(b.id)}
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
       )}
     </section>
   );
 }
 
-function SeasonPanel({ onChange }: { onChange: () => Promise<void> }) {
-  const reset = useServerFn(resetSeason);
-  const [name, setName] = useState("");
-  const [word, setWord] = useState("");
-  const [busy, setBusy] = useState(false);
-  const ready = name.trim().length > 0 && word === "SIFIRLA";
+const NO_PICKS: Record<string, number> = {};
+const NO_NAMES: string[] = [];
+const NO_REVEALED: { name: string; key: string; label: string | null }[] = [];
 
-  async function onReset() {
-    setBusy(true);
-    try {
-      const res = await reset({ data: { name: name.trim(), confirm: "SIFIRLA" } });
-      if (res.ok) {
-        toast.success("Sezon bitti: şampiyonlar kaydedildi, herkesin puanı 1000'e döndü.");
-        setName("");
-        setWord("");
-      } else {
-        toast.error(res.error);
-      }
-      await onChange();
-    } catch {
-      toast.error("Sezon sıfırlanamadı.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
+/** Kendi içinde saniyede bir güncellenen geri sayım; sayfanın tamamını yeniden çizdirmez. */
+function LiveCountdown({ kickoff }: { kickoff: string }) {
+  const [t, setT] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setT(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const countdown = countdownParts(kickoff, t);
+  if (!countdown) return <span className="font-display text-2xl text-muted-foreground">VS</span>;
   return (
-    <section className="rounded-xl border border-red-400/35 bg-card p-4">
-      <h2 className="text-lg">🏆 Sezonu bitir</h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        İlk üç oyuncu "Şampiyonlar" listesine kaydedilir ve <strong>herkesin puanı 1000'e döner</strong>. Bu işlem geri
-        alınamaz. Bekleyen kupon varsa önce maçları sonuçlandırmalısın.
-      </p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <Label htmlFor="season-name">Sezon adı</Label>
-          <Input id="season-name" value={name} maxLength={40} placeholder="ör. Season 9" onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="season-confirm">Onay için SIFIRLA yaz</Label>
-          <Input id="season-confirm" value={word} placeholder="SIFIRLA" onChange={(e) => setWord(e.target.value)} />
-        </div>
+    <div role="timer" aria-label="Maça kalan süre" className="flex flex-col items-center gap-1.5">
+      <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">Başlamasına</span>
+      <div className="flex gap-1 sm:gap-1.5">
+        {countdown.days > 0 && <TimeBox value={countdown.days} unit="gün" />}
+        <TimeBox value={countdown.hours} unit="sa" />
+        <TimeBox value={countdown.minutes} unit="dk" />
+        <TimeBox value={countdown.seconds} unit="sn" />
       </div>
-      <Button className="mt-3" variant="destructive" disabled={!ready || busy} onClick={() => void onReset()}>
-        {busy ? "Sıfırlanıyor…" : "Sezonu bitir ve puanları sıfırla"}
-      </Button>
-    </section>
+    </div>
   );
 }
 
-function ArchivePanel({
-  matches,
-  teams,
-  onChange,
-}: {
-  matches: ArchivedMatchDTO[];
-  teams: TeamDTO[];
-  onChange: () => Promise<void>;
-}) {
-  const remove = useServerFn(deleteArchivedMatch);
-  const add = useServerFn(addArchivedMatch);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-
-  async function onAdd(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const fd = new FormData(form);
-    const homeTeamId = String(fd.get("home") ?? "");
-    const awayTeamId = String(fd.get("away") ?? "");
-    const kickoffRaw = String(fd.get("kickoff") ?? "");
-    const hs = String(fd.get("homeScore") ?? "").trim();
-    const as = String(fd.get("awayScore") ?? "").trim();
-    if (!homeTeamId || !awayTeamId) { toast.error("İki takımı da seç."); return; }
-    if (homeTeamId === awayTeamId) { toast.error("Takımlar farklı olmalı."); return; }
-    const kickoff = new Date(kickoffRaw);
-    if (!kickoffRaw || Number.isNaN(kickoff.getTime())) { toast.error("Maç tarihini seç."); return; }
-    if ((hs === "") !== (as === "")) { toast.error("Skoru iki takım için de gir ya da ikisini de boş bırak."); return; }
-    const homeScore = hs === "" ? null : Number(hs);
-    const awayScore = as === "" ? null : Number(as);
-    setAdding(true);
-    try {
-      const res = await add({
-        data: {
-          homeTeamId,
-          awayTeamId,
-          league: String(fd.get("league") ?? "").trim(),
-          kickoff: kickoff.toISOString(),
-          homeScore,
-          awayScore,
-        },
-      });
-      if (res.ok) {
-        toast.success("Maç arşive eklendi.");
-        form.reset();
-      } else {
-        toast.error(res.error);
-      }
-      await onChange();
-    } catch {
-      toast.error("Maç arşive eklenemedi.");
-    } finally {
-      setAdding(false);
-    }
-  }
-
-  async function onDelete(match: ArchivedMatchDTO) {
-    const title = `${match.homeName} – ${match.awayName}`;
-    if (
-      !window.confirm(
-        `${title} maçı arşivden kalıcı olarak silinsin mi? Bu işlem geri alınamaz.`,
-      )
-    ) {
-      return;
-    }
-    setBusyId(match.id);
-    try {
-      const res = await remove({ data: { id: match.id } });
-      if (res.ok) toast.success("Maç arşivden kalıcı olarak silindi.");
-      else toast.error(res.error);
-      await onChange();
-    } catch {
-      toast.error("Maç silinemedi.");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  return (
-    <section aria-labelledby="archive-title" className="rounded-xl border border-red-400/35 bg-card p-4">
-      <h2 id="archive-title" className="text-xl text-accent">
-        Arşiv ({matches.length})
-      </h2>
-      <form onSubmit={onAdd} noValidate className="mt-3 space-y-3 rounded-xl border border-border bg-background/30 p-3">
-        <p className="text-sm font-semibold">Arşive maç ekle</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="arc-home">Ev sahibi</Label>
-            <select id="arc-home" name="home" defaultValue="" className="h-9 w-full rounded-lg border border-border bg-secondary px-2 text-sm">
-              <option value="" disabled>
-                Takım seç
-              </option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="arc-away">Deplasman</Label>
-            <select id="arc-away" name="away" defaultValue="" className="h-9 w-full rounded-lg border border-border bg-secondary px-2 text-sm">
-              <option value="" disabled>
-                Takım seç
-              </option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="arc-kickoff">Tarih ve saat</Label>
-            <Input id="arc-kickoff" name="kickoff" type="datetime-local" />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="arc-league">Lig (isteğe bağlı)</Label>
-            <Input id="arc-league" name="league" maxLength={60} placeholder="ör. RTFL Season 8" />
-          </div>
-          <div className="space-y-1 sm:col-span-2">
-            <Label htmlFor="arc-hs">Skor (boş bırakılırsa "Sonuçsuz")</Label>
-            <div className="flex items-center gap-2">
-              <Input id="arc-hs" name="homeScore" type="number" min={0} max={99} inputMode="numeric" className="w-20" aria-label="Ev sahibi skoru" />
-              <span className="text-muted-foreground">–</span>
-              <Input name="awayScore" type="number" min={0} max={99} inputMode="numeric" className="w-20" aria-label="Deplasman skoru" />
-            </div>
-          </div>
-        </div>
-        <Button type="submit" disabled={adding || teams.length < 2}>
-          <Plus /> {adding ? "Ekleniyor…" : "Arşive ekle"}
-        </Button>
-      </form>
-      {matches.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">Arşivde maç yok.</p>
-      ) : (
-        <ul className="mt-3 divide-y divide-border text-sm">
-          {matches.map((m) => (
-            <li key={m.id} className="flex flex-wrap items-center gap-3 py-2">
-              <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
-                <TeamLogo name={m.homeName} logo={m.homeLogo} className="size-7" />
-                <TeamLogo name={m.awayName} logo={m.awayLogo} className="size-7" />
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">
-                    {m.homeName} – {m.awayName}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {m.league ? `${m.league} · ` : ""}
-                    {formatKickoff(m.kickoff)}
-                  </p>
-                </div>
-              </div>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {m.cancelled
-                  ? "FFT"
-                  : m.homeScore !== null && m.awayScore !== null
-                    ? `${m.homeScore} - ${m.awayScore}`
-                    : "Sonuçsuz"}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`${m.homeName} – ${m.awayName} maçını arşivden kalıcı sil`}
-                disabled={busyId === m.id}
-                onClick={() => onDelete(m)}
-              >
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-function AdminLoginsPanel({ logins }: { logins: AdminLoginDTO[] }) {
-  return (
-    <section aria-labelledby="admin-logins-title" className="rounded-xl border border-red-400/35 bg-card p-4">
-      <h2 id="admin-logins-title" className="text-xl text-accent">
-        Yönetici girişleri
-      </h2>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Yönetici koduyla yapılan son {logins.length} giriş. Tanımadığın bir isim görürsen kodu değiştir.
-      </p>
-      {logins.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">Henüz kayıtlı giriş yok.</p>
-      ) : (
-        <ul className="mt-3 divide-y divide-border text-sm">
-          {logins.map((l) => (
-            <li key={l.id} className="flex items-center justify-between gap-3 py-2">
-              <span className="truncate font-semibold">{l.name}</span>
-              <span className="shrink-0 text-muted-foreground">{formatKickoff(l.at)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function MembersPanel({ members, onChange }: { members: MemberDTO[]; onChange: () => Promise<void> }) {
-  const remove = useServerFn(deleteMember);
-  const grant = useServerFn(addPoints);
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  async function onGrant(member: MemberDTO) {
-    const raw = (amounts[member.id] ?? "").trim();
-    const amount = /^\d{1,7}$/.test(raw) ? Number(raw) : 0;
-    if (amount < 1 || amount > 1_000_000) {
-      toast.error("Eklenecek puanı tam sayı olarak yaz (1 – 1.000.000).");
-      return;
-    }
-    setBusyId(member.id);
-    try {
-      const res = await grant({ data: { id: member.id, amount } });
-      if (res.ok) {
-        toast.success(`${member.name} üyesine ${formatPoints(amount)} puan eklendi. Yeni puanı: ${formatPoints(res.balance)}`);
-        setAmounts((prev) => ({ ...prev, [member.id]: "" }));
-      } else toast.error(res.error);
-      await onChange();
-    } catch {
-      toast.error("Puan eklenemedi.");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function onDelete(member: MemberDTO) {
-    if (!window.confirm(`${member.name} kaydı, puanı ve tahminleriyle birlikte silinsin mi?`)) return;
-    try {
-      const res = await remove({ data: { id: member.id } });
-      if (res.ok) toast.success("Üye silindi.");
-      else toast.error(res.error);
-      await onChange();
-    } catch {
-      toast.error("Üye silinemedi.");
-    }
-  }
-
-  return (
-    <section aria-labelledby="members-title" className="rounded-xl border border-red-400/35 bg-card p-4">
-      <h2 id="members-title" className="text-xl text-accent">
-        Kayıtlı üyeler ({members.length})
-      </h2>
-      {members.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">Henüz kayıt olan yok.</p>
-      ) : (
-        <ul className="mt-3 divide-y divide-border text-sm">
-          {members.map((m) => (
-            <li key={m.id} className="flex flex-wrap items-center gap-3 py-2">
-              <div className="min-w-0 flex-1 basis-40">
-                <p className="truncate font-semibold">{m.name}</p>
-                <p className="text-xs text-muted-foreground">Kayıt: {formatKickoff(m.createdAt)}</p>
-              </div>
-              <span className="shrink-0 font-semibold text-accent">{formatPoints(m.balance)} puan</span>
-              <form
-                className="flex items-center gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void onGrant(m);
-                }}
-              >
-                <Input
-                  aria-label={`${m.name} üyesine eklenecek puan`}
-                  inputMode="numeric"
-                  placeholder="Puan"
-                  className="w-24"
-                  value={amounts[m.id] ?? ""}
-                  onChange={(e) => setAmounts((prev) => ({ ...prev, [m.id]: e.target.value }))}
-                />
-                <Button type="submit" size="sm" variant="secondary" disabled={busyId === m.id}>
-                  <Plus /> Puan ekle
-                </Button>
-              </form>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`${m.name} üyesini sil`}
-                onClick={() => onDelete(m)}
-              >
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function CouponsPanel({ coupons }: { coupons: AdminCouponDTO[] }) {
-  const [member, setMember] = useState("");
-  const names = useMemo(
-    () => [...new Set(coupons.map((c) => c.playerName))].sort((a, b) => a.localeCompare(b, "tr")),
-    [coupons],
-  );
-  const shown = member ? coupons.filter((c) => c.playerName === member) : coupons;
-
-  return (
-    <section aria-labelledby="all-coupons-title" className="rounded-xl border border-red-400/35 bg-card p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="all-coupons-title" className="text-xl text-accent">
-          Gönderilen tahminler ({shown.length})
-        </h2>
-        {names.length > 1 && (
-          <div className="w-full sm:w-56">
-            <Label htmlFor="coupon-member" className="sr-only">
-              Üyeye göre göster
-            </Label>
-            <select
-              id="coupon-member"
-              className={selectClass}
-              value={member}
-              onChange={(e) => setMember(e.target.value)}
-            >
-              <option value="">Tüm üyeler</option>
-              {names.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-      {shown.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">Henüz tahmin gönderen yok.</p>
-      ) : (
-        <ul className="mt-3 grid gap-3 md:grid-cols-2">
-          {shown.map((c) => (
-            <CouponCard key={c.id} coupon={c} playerName={c.playerName} />
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function TeamsPanel({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Promise<void> }) {
-  const add = useServerFn(addTeam);
-  const remove = useServerFn(deleteTeam);
-  const [busy, setBusy] = useState(false);
-
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formEl = e.currentTarget;
-    const form = new FormData(formEl);
-    const name = String(form.get("name") ?? "").trim();
-    const file = form.get("logo");
-    if (!name) {
-      toast.error("Takım adını yaz.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const logo = file instanceof File && file.size > 0 ? await fileToLogoDataUrl(file) : null;
-      const res = await add({ data: { name, logo } });
-      if (res.ok) {
-        toast.success("Takım eklendi.");
-        formEl.reset();
-        await onChange();
-      } else {
-        toast.error(res.error);
-      }
-    } catch {
-      toast.error("Takım eklenemedi.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onDelete(team: TeamDTO) {
-    if (!window.confirm(`${team.name} ve bu takımın maçları silinsin mi?`)) return;
-    try {
-      await remove({ data: { id: team.id } });
-      toast.success("Takım silindi.");
-      await onChange();
-    } catch {
-      toast.error("Takım silinemedi.");
-    }
-  }
-
-  return (
-    <section aria-labelledby="teams-title" className="rounded-xl border border-red-400/35 bg-card p-4">
-      <h2 id="teams-title" className="text-xl text-accent">
-        Takımlar
-      </h2>
-      <form onSubmit={onSubmit} className="mt-3 space-y-3" noValidate>
-        <div className="space-y-2">
-          <Label htmlFor="team-name">Takım adı</Label>
-          <Input id="team-name" name="name" maxLength={40} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="team-logo">Logo</Label>
-          <Input id="team-logo" name="logo" type="file" accept="image/*" />
-        </div>
-        <Button type="submit" disabled={busy}>
-          {busy ? "Ekleniyor…" : "Takım ekle"}
-        </Button>
-      </form>
-      {teams.length > 0 && (
-        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-          {teams.map((t) => (
-            <li key={t.id} className="flex items-center gap-2 rounded-md bg-secondary p-2 text-sm">
-              <TeamLogo name={t.name} logo={t.logo} className="size-8" />
-              <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`${t.name} takımını sil`}
-                onClick={() => onDelete(t)}
-              >
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function MatchForm({ teams, onChange }: { teams: TeamDTO[]; onChange: () => Promise<void> }) {
-  const add = useServerFn(addMatch);
-  const [busy, setBusy] = useState(false);
-
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formEl = e.currentTarget;
-    const form = new FormData(formEl);
-    const homeTeamId = String(form.get("home") ?? "");
-    const awayTeamId = String(form.get("away") ?? "");
-    const kickoffRaw = String(form.get("kickoff") ?? "");
-    const favoriteRaw = String(form.get("favorite") ?? "");
-    if (!homeTeamId || !awayTeamId) {
-      toast.error("İki takımı da seç.");
-      return;
-    }
-    if (homeTeamId === awayTeamId) {
-      toast.error("Takımlar farklı olmalı.");
-      return;
-    }
-    const kickoff = new Date(kickoffRaw);
-    if (!kickoffRaw || Number.isNaN(kickoff.getTime())) {
-      toast.error("Maç tarihini ve saatini seç.");
-      return;
-    }
-    const odds: Record<string, number> = {};
-    for (const g of MARKET_GROUPS) {
-      for (const o of g.options) {
-        const raw = String(form.get(`odd-${o.key}`) ?? "").trim();
-        if (!raw) continue;
-        const value = parseOdd(raw);
-        if (value === null) {
-          toast.error(`${g.title} – ${o.label}: geçerli bir puan çarpanı yaz (örn. 1.85).`);
-          return;
-        }
-        odds[o.key] = value;
-      }
-    }
-    if (Object.keys(odds).length === 0) {
-      toast.error("En az bir puan çarpanı gir.");
-      return;
-    }
-    setBusy(true);
-    try {
-      await add({
-        data: {
-          homeTeamId,
-          awayTeamId,
-          league: String(form.get("league") ?? "").trim(),
-          kickoff: kickoff.toISOString(),
-          odds,
-          favorite: favoriteRaw === "home" || favoriteRaw === "away" ? favoriteRaw : null,
-        },
-      });
-      toast.success("Maç eklendi.");
-      formEl.reset();
-      await onChange();
-    } catch {
-      toast.error("Maç eklenemedi.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section aria-labelledby="match-form-title" className="rounded-xl border border-red-400/35 bg-card p-4">
-      <h2 id="match-form-title" className="text-xl text-accent">
-        Maç ekle
-      </h2>
-      {teams.length < 2 ? (
-        <p className="mt-2 text-sm text-muted-foreground">Maç eklemek için önce en az iki takım ekle.</p>
-      ) : (
-        <form onSubmit={onSubmit} className="mt-3 space-y-4" noValidate>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="home">Ev sahibi</Label>
-              <select id="home" name="home" className={selectClass} defaultValue="">
-                <option value="" disabled>
-                  Seç
-                </option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="away">Deplasman</Label>
-              <select id="away" name="away" className={selectClass} defaultValue="">
-                <option value="" disabled>
-                  Seç
-                </option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="league">Lig / turnuva</Label>
-              <Input id="league" name="league" maxLength={60} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="kickoff">Tarih ve saat</Label>
-              <Input id="kickoff" name="kickoff" type="datetime-local" />
-            </div>
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="favorite">Favori takım</Label>
-              <select id="favorite" name="favorite" className={selectClass} defaultValue="">
-                <option value="">Favori yok</option>
-                <option value="home">Ev sahibi</option>
-                <option value="away">Deplasman</option>
-              </select>
-            </div>
-          </div>
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Puan çarpanları — boş bıraktığın seçenek sitede görünmez. Ekstra tahminleri maçı
-              ekledikten sonra aşağıdaki maç listesinden eklersin.
-            </p>
-            {MARKET_GROUPS.map((g) => (
-              <fieldset key={g.id}>
-                <legend className="mb-1 text-sm font-medium">{g.title}</legend>
-                <div className="flex gap-2">
-                  {g.options.map((o) => (
-                    <div key={o.key} className="flex-1">
-                      <Label htmlFor={`odd-${o.key}`} className="text-xs text-muted-foreground">
-                        {o.label}
-                      </Label>
-                      <Input
-                        id={`odd-${o.key}`}
-                        name={`odd-${o.key}`}
-                        inputMode="decimal"
-                        placeholder="1.85"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-          </div>
-          <Button type="submit" disabled={busy}>
-            {busy ? "Ekleniyor…" : "Maç ekle"}
-          </Button>
-        </form>
-      )}
-    </section>
-  );
-}
-
-function MatchRow({
+const MatchCard = memo(function MatchCard({
   match,
   home,
   away,
-  onChange,
+  open,
+  canPick,
+  picks,
+  winners,
+  revealed,
+  now,
+  live,
+  selected,
+  onPick,
 }: {
   match: MatchDTO;
   home: TeamDTO | undefined;
   away: TeamDTO | undefined;
-  onChange: () => Promise<void>;
+  open: boolean;
+  canPick: boolean;
+  picks: Record<string, number>;
+  winners: string[];
+  revealed: { name: string; key: string; label: string | null }[];
+  now: number;
+  live: boolean;
+  selected: string | undefined;
+  onPick: (matchId: string, key: string) => void;
 }) {
-  const remove = useServerFn(deleteMatch);
-  const settle = useServerFn(settleMatch);
-  const favorite = useServerFn(setFavorite);
-  const dropExtra = useServerFn(removeExtra);
-  const reschedule = useServerFn(setKickoff);
-  const cancel = useServerFn(cancelMatch);
-  const [newTime, setNewTime] = useState("");
-  const [winners, setWinners] = useState<Record<string, string>>({});
-  const [homeScore, setHomeScore] = useState("");
-  const [awayScore, setAwayScore] = useState("");
-  const [busy, setBusy] = useState(false);
-  const finished = match.cancelled || (match.homeScore !== null && match.awayScore !== null);
-  const title = `${home?.name ?? "?"} – ${away?.name ?? "?"}`;
-
-  async function onCancel() {
-    if (
-      !window.confirm(
-        `${title} maçı FFT ile iptal edilsin mi? Bu maça gönderilen tahminler iptal sayılır, puanlar geri döner. Sonradan değiştirilemez.`,
-      )
-    ) {
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await cancel({ data: { id: match.id } });
-      if (res.ok) toast.success("Maç iptal edildi, puanlar geri verildi.");
-      else toast.error(res.error);
-      await onChange();
-    } catch {
-      toast.error("Maç iptal edilemedi.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onSettle() {
-    if (!/^\d{1,2}$/.test(homeScore) || !/^\d{1,2}$/.test(awayScore)) {
-      toast.error("İki takımın da gol sayısını yaz.");
-      return;
-    }
-    if (match.extras.some((g) => !winners[g.id])) {
-      toast.error("Her ekstra tahmin için kazanan seçeneği seç.");
-      return;
-    }
-    if (!window.confirm(`${title} sonucu ${homeScore} - ${awayScore} olarak kaydedilsin mi? Sonradan değiştirilemez.`)) {
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await settle({
-        data: {
-          id: match.id,
-          homeScore: Number(homeScore),
-          awayScore: Number(awayScore),
-          extraWinners: winners,
-        },
-      });
-      if (res.ok) toast.success("Sonuç girildi, tahminler hesaplandı.");
-      else toast.error(res.error);
-      await onChange();
-    } catch {
-      toast.error("Sonuç girilemedi.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onKickoff(iso: string) {
-    try {
-      const res = await reschedule({ data: { id: match.id, kickoff: iso } });
-      if (res.ok) {
-        toast.success(`Maç saati ${formatKickoff(iso)} olarak güncellendi.`);
-        setNewTime("");
-      } else toast.error(res.error);
-      await onChange();
-    } catch {
-      toast.error("Maç saati değiştirilemedi.");
-    }
-  }
-
-  function onExactTime() {
-    const d = new Date(newTime);
-    if (!newTime || Number.isNaN(d.getTime())) {
-      toast.error("Yeni tarih ve saati seç.");
-      return;
-    }
-    void onKickoff(d.toISOString());
-  }
-
-  async function onFavorite(value: string) {
-    try {
-      await favorite({ data: { id: match.id, favorite: value === "home" || value === "away" ? value : null } });
-      toast.success("Favori güncellendi.");
-      await onChange();
-    } catch {
-      toast.error("Favori kaydedilemedi.");
-    }
-  }
-
-  async function onRemoveExtra(extra: MarketGroup) {
-    if (!window.confirm(`"${extra.title}" ekstra tahmini kaldırılsın mı?`)) return;
-    try {
-      const res = await dropExtra({ data: { matchId: match.id, extraId: extra.id } });
-      if (res.ok) toast.success("Ekstra tahmin kaldırıldı.");
-      else toast.error(res.error);
-      await onChange();
-    } catch {
-      toast.error("Ekstra tahmin kaldırılamadı.");
-    }
-  }
-
-  async function onDelete() {
-    if (!window.confirm(`${title} maçı silinsin mi? Bekleyen tahminlerde bu maç iptal sayılır.`)) return;
-    try {
-      await remove({ data: { id: match.id } });
-      toast.success("Maç silindi.");
-      await onChange();
-    } catch {
-      toast.error("Maç silinemedi.");
-    }
-  }
-
+  const finished = match.homeScore !== null && match.awayScore !== null;
+  const groups = [...MARKET_GROUPS, ...match.extras].filter((g) => g.options.some((o) => match.odds[o.key] !== undefined));
+  const minutesLeft = Math.round((new Date(match.kickoff).getTime() - now) / 60000);
+  const soon = open && !match.cancelled && minutesLeft > 0 && minutesLeft <= 60;
   return (
-    <li className="flex flex-wrap items-center gap-3 py-3 text-sm">
-      <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
-        <TeamLogo name={home?.name ?? "?"} logo={home?.logo} className="size-8" />
-        <TeamLogo name={away?.name ?? "?"} logo={away?.logo} className="size-8" />
-        <div className="min-w-0">
-          <p className="truncate font-semibold">{title}</p>
-          <p className="text-xs text-muted-foreground">
-            {match.league ? `${match.league} · ` : ""}
-            {formatKickoff(match.kickoff)}
-          </p>
-        </div>
-      </div>
-      {match.cancelled ? (
-        <span className="rounded-md border border-destructive/50 bg-destructive/15 px-2.5 py-1 text-sm font-bold text-destructive">
-          FFT · Maç iptal edildi
-        </span>
-      ) : finished ? (
-        <span className="font-display text-lg text-accent">
-          {match.homeScore} - {match.awayScore}
-        </span>
-      ) : (
-        <div className="flex items-center gap-2">
-          <Input
-            aria-label={`${home?.name ?? "Ev sahibi"} gol`}
-            inputMode="numeric"
-            className="w-14 text-center"
-            value={homeScore}
-            onChange={(e) => setHomeScore(e.target.value)}
-          />
-          <span aria-hidden="true">-</span>
-          <Input
-            aria-label={`${away?.name ?? "Deplasman"} gol`}
-            inputMode="numeric"
-            className="w-14 text-center"
-            value={awayScore}
-            onChange={(e) => setAwayScore(e.target.value)}
-          />
-          <Button size="sm" disabled={busy} onClick={onSettle}>
-            Sonucu gir
-          </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            disabled={busy}
-            aria-label={`${title} maçını FFT ile iptal et`}
-            onClick={onCancel}
-          >
-            FFT
-          </Button>
-        </div>
+    <article
+      className={cn(
+        "match-card match-red overflow-hidden",
+        soon && "ring-1 ring-orange-400/70 shadow-[0_0_30px_-10px_rgb(251_146_60)]",
+        selected && "ring-1 ring-primary/60",
       )}
-      <Button variant="ghost" size="icon" aria-label={`${title} maçını sil`} onClick={onDelete}>
-        <Trash2 />
-      </Button>
-      {!finished && (
-        <div className="basis-full space-y-3 rounded-md bg-secondary/60 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">Maçı ileri al</span>
-            {[
-              [15, "+15 dk"],
-              [30, "+30 dk"],
-              [60, "+1 saat"],
-            ].map(([minutes, text]) => (
-              <Button
-                key={minutes}
-                size="sm"
-                variant="secondary"
-                onClick={() => onKickoff(shiftKickoff(match.kickoff, Number(minutes)))}
-              >
-                {text}
-              </Button>
-            ))}
-            <Input
-              type="datetime-local"
-              aria-label={`${title} yeni tarih ve saat`}
-              className="w-auto"
-              value={newTime || toLocalInput(match.kickoff)}
-              onChange={(e) => setNewTime(e.target.value)}
-            />
-            <Button size="sm" disabled={!newTime} onClick={onExactTime}>
-              Saati kaydet
-            </Button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Label htmlFor={`fav-${match.id}`} className="text-xs text-muted-foreground">
-              Favori takım
-            </Label>
-            <select
-              id={`fav-${match.id}`}
-              className={`${selectClass} w-auto min-w-40`}
-              value={match.favorite ?? ""}
-              onChange={(e) => onFavorite(e.target.value)}
-            >
-              <option value="">Favori yok</option>
-              <option value="home">{home?.name ?? "Ev sahibi"}</option>
-              <option value="away">{away?.name ?? "Deplasman"}</option>
-            </select>
-          </div>
-          {match.extras.length > 0 && (
-            <ul className="space-y-2">
-              {match.extras.map((g) => (
-                <li key={g.id} className="flex flex-wrap items-center gap-2 rounded-md bg-background/60 p-2">
-                  <div className="min-w-0 flex-1 basis-48">
-                    <p className="font-semibold">{g.title}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {g.options
-                        .map((o) => `${o.label} ${match.odds[o.key] !== undefined ? `${match.odds[o.key]}x` : ""}`)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  <select
-                    aria-label={`${g.title} kazanan seçenek`}
-                    className={`${selectClass} w-auto min-w-40`}
-                    value={winners[g.id] ?? ""}
-                    onChange={(e) => setWinners((prev) => ({ ...prev, [g.id]: e.target.value }))}
-                  >
-                    <option value="">Kazanan seçenek…</option>
-                    {g.options.map((o) => (
-                      <option key={o.key} value={o.key}>
-                        {o.label}
-                      </option>
-                    ))}
-                    <option value={EXTRA_NONE}>Hiçbiri kazanmadı</option>
-                  </select>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`${g.title} ekstra tahminini kaldır`}
-                    onClick={() => onRemoveExtra(g)}
-                  >
-                    <X />
-                  </Button>
-                </li>
-              ))}
-            </ul>
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 text-xs">
+        <span className="truncate font-semibold uppercase tracking-wider text-muted-foreground">
+          {match.league || "Maç"}
+        </span>
+        <span className="flex items-center gap-2 text-muted-foreground">
+          {formatKickoff(match.kickoff)}
+          {soon && (
+            <StatusPill className="animate-pulse bg-orange-400/20 text-orange-300">Son {minutesLeft} dk!</StatusPill>
           )}
-          <ExtraForm matchId={match.id} onChange={onChange} />
+          {match.cancelled ? (
+            <StatusPill className="bg-destructive/20 text-destructive">İptal</StatusPill>
+          ) : finished ? (
+            <StatusPill className="bg-secondary text-foreground">Bitti</StatusPill>
+          ) : open ? (
+            <StatusPill className="bg-gem/15 text-gem">
+              <span className="size-1.5 animate-pulse rounded-full bg-gem" /> Açık
+            </StatusPill>
+          ) : (
+            <StatusPill className="bg-destructive/20 text-destructive">Kapandı</StatusPill>
+          )}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-5 sm:gap-4">
+        <TeamSide team={home} favorite={match.favorite === "home"} />
+        <div className="flex flex-col items-center gap-2">
+          {match.cancelled ? (
+            <span className="rounded-xl bg-destructive/15 px-3 py-2 text-center text-sm font-bold text-destructive">
+              Maç iptal edildi
+            </span>
+          ) : finished ? (
+            <span className="rounded-2xl border border-border bg-secondary px-4 py-2 font-display text-3xl tabular-nums sm:text-4xl">
+              {match.homeScore}<span className="px-1 text-muted-foreground">:</span>{match.awayScore}
+            </span>
+          ) : live ? (
+            <LiveCountdown kickoff={match.kickoff} />
+          ) : (
+            <span className="font-display text-2xl text-muted-foreground">VS</span>
+          )}
+        </div>
+        <TeamSide team={away} favorite={match.favorite === "away"} />
+      </div>
+
+      {groups.length > 0 && (
+        <div className="grid gap-3 border-t border-border bg-background/30 p-4 sm:grid-cols-2">
+          {groups.map((g) => {
+            const groupTotal = g.options.reduce((sum, o) => sum + (picks[o.key] ?? 0), 0);
+            return (
+            <div key={g.id} className={g.id === "ms" ? "sm:col-span-2" : undefined}>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {g.title}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {g.options.map((o) => {
+                  const odd = match.odds[o.key];
+                  const active = selected === o.key;
+                  return (
+                    <button
+                      key={o.key}
+                      type="button"
+                      disabled={!open || !canPick || odd === undefined}
+                      aria-pressed={active}
+                      onClick={() => onPick(match.id, o.key)}
+                      className={cn(
+                        "flex min-w-16 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground shadow-[0_0_24px_-6px_var(--primary)]"
+                          : "border-white/15 bg-white/10 hover:-translate-y-0.5 hover:border-primary/70 hover:bg-primary/15",
+                      )}
+                    >
+                      <span className={cn("text-xs font-medium", active ? "font-semibold" : "text-foreground/75")}>
+                        {o.label}
+                      </span>
+                      <span className="flex flex-col items-end leading-tight">
+                        <span className="text-base font-bold tabular-nums">
+                          {odd !== undefined ? `${formatOdd(odd)}x` : "—"}
+                        </span>
+                        {groupTotal > 0 && (
+                          <span className={cn("text-[10px] tabular-nums", active ? "opacity-80" : "text-muted-foreground")}>
+                            %{Math.round(((picks[o.key] ?? 0) / groupTotal) * 100)} oynadı
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            );
+          })}
         </div>
       )}
-    </li>
+      {!open && !match.cancelled && revealed.length > 0 && (
+        <div className="border-t border-border px-4 py-2.5 text-xs">
+          <p className="mb-1.5 font-semibold text-muted-foreground">👀 Arkadaşların ne dedi?</p>
+          <div className="flex flex-wrap gap-1.5">
+            {revealed.map((r) => (
+              <span key={`${r.name}-${r.key}`} className="rounded-full border border-border bg-secondary px-2 py-0.5">
+                <span className="font-semibold">{r.name}</span>
+                <span className="text-muted-foreground"> · {optionLabel(r.key, match.extras, r.label)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {finished && !match.cancelled && (
+        <p className="border-t border-border bg-gem/5 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-gem">🏆 Tutturanlar: </span>
+          <span className="text-muted-foreground">{winners.length > 0 ? winners.join(", ") : "Kimse tutturamadı"}</span>
+        </p>
+      )}
+    </article>
+  );
+});
+
+function TeamSide({ team, favorite }: { team: TeamDTO | undefined; favorite: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+      <span className="grid size-18 place-items-center rounded-full border border-border bg-secondary p-2 sm:size-20">
+        <TeamLogo name={team?.name ?? "?"} logo={team?.logo} className="size-12 sm:size-14" />
+      </span>
+      <span className="w-full truncate text-sm font-semibold sm:text-base">{team?.name}</span>
+      {favorite && <FavoriteBadge />}
+    </div>
   );
 }
 
-type ExtraRow = { label: string; odd: string };
-const emptyRows = (): ExtraRow[] => Array.from({ length: MIN_EXTRA_OPTIONS }, () => ({ label: "", odd: "" }));
-
-function ExtraForm({ matchId, onChange }: { matchId: string; onChange: () => Promise<void> }) {
-  const add = useServerFn(addExtra);
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [rows, setRows] = useState<ExtraRow[]>(emptyRows);
-  const [busy, setBusy] = useState(false);
-
-  function setRow(index: number, patch: Partial<ExtraRow>) {
-    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  }
-
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!title.trim()) {
-      toast.error("Ekstra tahminin başlığını yaz.");
-      return;
-    }
-    const options: { label: string; odd: number }[] = [];
-    for (const r of rows) {
-      const odd = parseOdd(r.odd);
-      if (!r.label.trim() || odd === null) {
-        toast.error("Her seçeneğe bir ad ve geçerli bir puan çarpanı yaz (örn. 1.85).");
-        return;
-      }
-      options.push({ label: r.label.trim(), odd });
-    }
-    setBusy(true);
-    try {
-      const res = await add({ data: { matchId, title: title.trim(), options } });
-      if (res.ok) {
-        toast.success("Ekstra tahmin eklendi.");
-        setTitle("");
-        setRows(emptyRows());
-        setOpen(false);
-      } else {
-        toast.error(res.error);
-      }
-      await onChange();
-    } catch {
-      toast.error("Ekstra tahmin eklenemedi.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!open) {
-    return (
-      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
-        <Plus /> Ekstra tahmin ekle
-      </Button>
-    );
-  }
-
+function StatusPill({ className, children }: { className: string; children: ReactNode }) {
   return (
-    <form onSubmit={onSubmit} className="space-y-3 rounded-md border border-border bg-card p-3" noValidate>
-      <div className="space-y-2">
-        <Label htmlFor={`extra-title-${matchId}`}>Ekstra tahmin başlığı</Label>
-        <Input
-          id={`extra-title-${matchId}`}
-          maxLength={40}
-          placeholder="İlk golü kim atar?"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </div>
-      <div className="space-y-2">
-        {rows.map((r, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <Input
-              aria-label={`${i + 1}. seçenek adı`}
-              maxLength={24}
-              placeholder={`${i + 1}. seçenek`}
-              value={r.label}
-              onChange={(e) => setRow(i, { label: e.target.value })}
-            />
-            <Input
-              aria-label={`${i + 1}. seçenek puan çarpanı`}
-              inputMode="decimal"
-              placeholder="1.85"
-              className="w-24"
-              value={r.odd}
-              onChange={(e) => setRow(i, { odd: e.target.value })}
-            />
-            {rows.length > MIN_EXTRA_OPTIONS && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`${i + 1}. seçeneği çıkar`}
-                onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
-              >
-                <X />
-              </Button>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {rows.length < MAX_EXTRA_OPTIONS && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => setRows((prev) => [...prev, { label: "", odd: "" }])}
-          >
-            <Plus /> Seçenek ekle
-          </Button>
-        )}
-        <Button type="submit" size="sm" disabled={busy}>
-          {busy ? "Ekleniyor…" : "Kaydet"}
-        </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
-          Vazgeç
-        </Button>
-      </div>
-    </form>
+    <span className={cn("flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", className)}>
+      {children}
+    </span>
+  );
+}
+
+function FavoriteBadge() {
+  return (
+    <span className="flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-accent-foreground">
+      <Star className="size-3 fill-current" /> Favori
+    </span>
+  );
+}
+
+function TimeBox({ value, unit }: { value: number; unit: string }) {
+  return (
+    <span className="flex min-w-9 flex-col items-center rounded-xl border border-border bg-secondary px-1.5 py-1.5 sm:min-w-11">
+      <span className="font-display text-base leading-none tabular-nums sm:text-lg">
+        {String(value).padStart(2, "0")}
+      </span>
+      <span className="mt-0.5 text-[10px] leading-none text-muted-foreground">{unit}</span>
+    </span>
   );
 }
