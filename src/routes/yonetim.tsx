@@ -12,6 +12,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   addArchivedMatch,
+  addBanner,
+  deleteBanner,
+  getAllBanners,
+  type BannerDTO,
   resetSeason,
   addExtra,
   addMatch,
@@ -50,8 +54,13 @@ import {
 
 export const Route = createFileRoute("/yonetim")({
       loader: async () => {
-    const [board, archive, stats] = await Promise.all([getAdminBoard(), getArchive(), getAdminStats()]);
-    return { ...board, archivedMatches: archive.matches, stats };
+    const [board, archive, stats, banners] = await Promise.all([
+      getAdminBoard(),
+      getArchive(),
+      getAdminStats(),
+      getAllBanners(),
+    ]);
+    return { ...board, archivedMatches: archive.matches, stats, banners };
   },
   head: () => ({
     meta: [
@@ -151,6 +160,7 @@ function AdminPage() {
             </ul>
           )}
         </section>
+        <BannerPanel banners={board.banners} onChange={refresh} />
         <ArchivePanel matches={board.archivedMatches} teams={board.teams} onChange={refresh} />
         <SeasonPanel onChange={refresh} />
         <CouponsPanel coupons={board.allCoupons} />
@@ -160,6 +170,132 @@ function AdminPage() {
     </div>
   );
 }
+/** Fotoğrafı en fazla 1600 piksel genişliğe küçültüp webp yapar (oran korunur). */
+async function shrinkBanner(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / bitmap.width);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("canvas");
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/webp", 0.88);
+}
+
+function BannerPanel({ banners, onChange }: { banners: BannerDTO[]; onChange: () => Promise<void> }) {
+  const add = useServerFn(addBanner);
+  const remove = useServerFn(deleteBanner);
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const file = fd.get("image");
+    const title = String(fd.get("title") ?? "").trim();
+    const untilRaw = String(fd.get("until") ?? "");
+    if (!(file instanceof File) || file.size === 0) {
+      toast.error("Bir görsel seç.");
+      return;
+    }
+    const until = untilRaw ? new Date(untilRaw) : null;
+    if (until && Number.isNaN(until.getTime())) {
+      toast.error("Bitiş tarihi geçersiz.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const image = await shrinkBanner(file);
+      const res = await add({ data: { image, title, until: until ? until.toISOString() : null } });
+      if (res.ok) {
+        toast.success("Görsel ana sayfaya eklendi.");
+        form.reset();
+      } else {
+        toast.error(res.error);
+      }
+      await onChange();
+    } catch {
+      toast.error("Görsel eklenemedi. Başka bir dosya dene.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRemove(id: string) {
+    setRemoving(id);
+    try {
+      const res = await remove({ data: { id } });
+      if (res.ok) toast.success("Görsel silindi.");
+      else toast.error(res.error);
+      await onChange();
+    } catch {
+      toast.error("Görsel silinemedi.");
+    } finally {
+      setRemoving(null);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-red-400/35 bg-card p-4">
+      <h2 className="text-lg">🖼️ Maç günü görselleri</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Eklediğin görseller ana sayfada, maçların üstünde görünür. Birden fazla görsel varsa kendiliğinden döner.
+      </p>
+      <form onSubmit={onSubmit} noValidate className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1 sm:col-span-2">
+          <Label htmlFor="banner-image">Görsel</Label>
+          <Input id="banner-image" name="image" type="file" accept="image/*" />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="banner-title">Başlık (isteğe bağlı)</Label>
+          <Input id="banner-title" name="title" maxLength={80} placeholder="ör. Derbi günü!" />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="banner-until">Yayından kalkacağı tarih (isteğe bağlı)</Label>
+          <Input id="banner-until" name="until" type="datetime-local" />
+        </div>
+        <div className="sm:col-span-2">
+          <Button type="submit" disabled={busy}>
+            <Plus /> {busy ? "Yükleniyor…" : "Görseli ekle"}
+          </Button>
+        </div>
+      </form>
+      {banners.length > 0 && (
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+          {banners.map((b) => {
+            const expired = b.until !== null && new Date(b.until).getTime() <= Date.now();
+            return (
+              <li key={b.id} className="overflow-hidden rounded-xl border border-border bg-background/30">
+                <img src={b.url} alt={b.title || "Maç günü görseli"} loading="lazy" className="block h-32 w-full object-cover" />
+                <div className="flex items-center justify-between gap-2 p-2.5 text-sm">
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold">{b.title || "Başlıksız"}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {expired ? "⏹ Süresi doldu" : b.until ? `Bitiş: ${formatKickoff(b.until)}` : "Süresiz yayında"}
+                    </span>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="icon"
+                    aria-label="Görseli sil"
+                    disabled={removing === b.id}
+                    onClick={() => void onRemove(b.id)}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function SeasonPanel({ onChange }: { onChange: () => Promise<void> }) {
   const reset = useServerFn(resetSeason);
   const [name, setName] = useState("");
