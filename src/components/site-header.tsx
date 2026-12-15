@@ -56,6 +56,9 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
             <Link to="/canli-yaris" activeProps={activeTab} className={tabClass}>
               🔴 Canlı Yarış
             </Link>
+            <Link to="/sanal-futbol" activeProps={activeTab} className={tabClass}>
+              ⚽ Sanal Futbol
+            </Link>
             <Link to="/nasil-oynanir" activeProps={activeTab} className={tabClass}>
               Kurallar
             </Link>
