@@ -56,7 +56,7 @@ function buildPhases(seed: number, strongH: number, events: VfEvent[]): Phase[] 
   const phases: Phase[] = [];
   let m = 0;
   while (m < 90) {
-    const len = 4 + Math.floor(rand() * 5); // 4–8 dakikalık, sakin tempolu hücum evreleri
+    const len = 7 + Math.floor(rand() * 7); // 7–13 dakikalık, iyice sakin tempolu hücum evreleri
     const goal = events.find((e) => e.min > m && e.min <= m + len);
     const side: "h" | "a" = goal ? goal.side : rand() < strongH ? "h" : "a";
     const dir = side === "h" ? 1 : -1;
@@ -71,8 +71,8 @@ function buildPhases(seed: number, strongH: number, events: VfEvent[]): Phase[] 
       shotAt = m + len * (0.55 + rand() * 0.35);
     }
 
-    // Orta sahadan başlayıp 3-4 pasla hücum alanına ilerleyen nokta dizisi.
-    const n = 3 + Math.floor(rand() * 2);
+    // Orta sahadan başlayıp 5-7 pasla hücum alanına ilerleyen nokta dizisi (evre uzun olduğu için daha çok pas).
+    const n = 5 + Math.floor(rand() * 3);
     const pts: Pt[] = [{ x: 0.5, y: 0.42 + rand() * 0.16 }];
     for (let k = 0; k < n; k++) {
       const prog = (k + 1) / n;
@@ -135,7 +135,7 @@ export function FootballPitch({
         const prog = Math.min(1, Math.max(0, (min - cur.from) / (cur.to - cur.from)));
         // Top orta sahadan hücum alanına doğru 3-4 pasla ilerler (ease'li, düz bir çizgide değil).
         let { x: bx, y: by } = pathPoint(cur.pts, prog);
-        by += Math.sin(now / 160) * 0.015;
+        by += Math.sin(now / 280) * 0.012;
 
         const goalNow = events.find((e) => min >= e.min - 0.6 && min <= e.min + 1.6);
         if (goalNow) {
@@ -147,15 +147,15 @@ export function FootballPitch({
         } else if (cur.kind === "miss" && cur.shotAt !== undefined) {
           // Kaçan şut: top kaleye yaklaşır, kaleciye/dışarı çarpıp hızla geri sekiyor.
           const gx = cur.side === "h" ? 0.95 : 0.05;
-          const approachStart = cur.shotAt - 0.5;
+          const approachStart = cur.shotAt - 0.9;
           if (min >= approachStart && min <= cur.shotAt) {
-            const k = Math.min(1, Math.max(0, (min - approachStart) / 0.5));
-            bx = bx + (gx - bx) * k;
-          } else if (min > cur.shotAt && min <= cur.shotAt + 1.3) {
+            const k = Math.min(1, Math.max(0, (min - approachStart) / 0.9));
+            bx = bx + (gx - bx) * ease(k);
+          } else if (min > cur.shotAt && min <= cur.shotAt + 2) {
             const back = cur.side === "h" ? 0.68 : 0.32;
-            const k2 = Math.min(1, (min - cur.shotAt) / 1.3);
+            const k2 = Math.min(1, (min - cur.shotAt) / 2);
             bx = gx + (back - gx) * ease(k2);
-            missNow = min <= cur.shotAt + 0.9;
+            missNow = min <= cur.shotAt + 1.3;
           }
         }
 
