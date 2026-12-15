@@ -30,18 +30,57 @@ const FORMATION = [
   [0.64, 0.5],
 ] as const;
 
-type Phase = { from: number; to: number; side: "h" | "a"; x: number; y: number };
+type Pt = { x: number; y: number };
+type PhaseKind = "goal" | "miss" | "build";
+type Phase = { from: number; to: number; side: "h" | "a"; kind: PhaseKind; pts: Pt[]; shotAt?: number };
 
-/** Topun oynanış planı: dakika dakika kimin hücum ettiği; gol dakikalarında top ağlara gider. */
+const ease = (t: number) => t * t * (3 - 2 * t);
+/** Dizili noktalar üzerinde yumuşak geçişli (pas pas ilerleyen) bir konum bulur. */
+function pathPoint(points: Pt[], t: number): Pt {
+  const segs = points.length - 1;
+  const segT = Math.min(0.999999, Math.max(0, t)) * segs;
+  const idx = Math.min(segs - 1, Math.floor(segT));
+  const local = ease(segT - idx);
+  const a = points[idx] as Pt;
+  const b = points[idx + 1] as Pt;
+  return { x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local };
+}
+
+/**
+ * Topun oynanış planı: her evrede takım orta sahadan başlayıp birkaç pasla hücum eder.
+ * Evre gol dakikasına denk geliyorsa sonunda gol olur; bazı evreler kaleyi bulamayan bir şutla biter
+ * (top kaleye yaklaşır, sonra sekip geri çıkar); diğerleri sadece topu dolaştıran, şutsuz hücumlardır.
+ */
 function buildPhases(seed: number, strongH: number, events: VfEvent[]): Phase[] {
   const rand = seeded(seed);
   const phases: Phase[] = [];
   let m = 0;
   while (m < 90) {
-    const len = 2 + Math.floor(rand() * 3);
+    const len = 4 + Math.floor(rand() * 5); // 4–8 dakikalık, sakin tempolu hücum evreleri
     const goal = events.find((e) => e.min > m && e.min <= m + len);
     const side: "h" | "a" = goal ? goal.side : rand() < strongH ? "h" : "a";
-    phases.push({ from: m, to: m + len, side, x: 0.55 + rand() * 0.35, y: 0.2 + rand() * 0.6 });
+    const dir = side === "h" ? 1 : -1;
+
+    let kind: PhaseKind = "build";
+    let shotAt: number | undefined;
+    if (goal) {
+      kind = "goal";
+      shotAt = goal.min;
+    } else if (rand() < 0.5) {
+      kind = "miss";
+      shotAt = m + len * (0.55 + rand() * 0.35);
+    }
+
+    // Orta sahadan başlayıp 3-4 pasla hücum alanına ilerleyen nokta dizisi.
+    const n = 3 + Math.floor(rand() * 2);
+    const pts: Pt[] = [{ x: 0.5, y: 0.42 + rand() * 0.16 }];
+    for (let k = 0; k < n; k++) {
+      const prog = (k + 1) / n;
+      const maxDepth = kind === "build" ? 0.3 : 0.46;
+      const depth = 0.08 + prog * maxDepth * (0.7 + rand() * 0.5);
+      pts.push({ x: 0.5 + dir * Math.min(0.46, depth), y: 0.14 + rand() * 0.72 });
+    }
+    phases.push({ from: m, to: m + len, side, kind, pts, shotAt });
     m += len;
   }
   return phases;
@@ -76,6 +115,8 @@ export function FootballPitch({
   const ballRef = useRef<SVGGElement | null>(null);
   const bannerRef = useRef<SVGGElement | null>(null);
   const bannerText = useRef<SVGTextElement | null>(null);
+  const missRef = useRef<SVGGElement | null>(null);
+  const missText = useRef<SVGTextElement | null>(null);
   const clockRef = useRef<SVGTextElement | null>(null);
   const scoreRef = useRef<SVGTextElement | null>(null);
   const phases = useMemo(() => buildPhases(seed, strongHome, events), [seed, strongHome, events]);
@@ -89,20 +130,35 @@ export function FootballPitch({
     const frame = (now: number) => {
       const min = minute();
       const cur = phases.find((p) => min >= p.from && min < p.to) ?? phases[phases.length - 1];
+      let missNow = false;
       if (cur) {
-        const prog = Math.min(1, (min - cur.from) / (cur.to - cur.from));
-        // Top: ev sahibi sol → sağ saldırır, deplasman sağ → sol.
-        const attackX = cur.side === "h" ? cur.x : 1 - cur.x;
-        const midX = 0.5;
+        const prog = Math.min(1, Math.max(0, (min - cur.from) / (cur.to - cur.from)));
+        // Top orta sahadan hücum alanına doğru 3-4 pasla ilerler (ease'li, düz bir çizgide değil).
+        let { x: bx, y: by } = pathPoint(cur.pts, prog);
+        by += Math.sin(now / 160) * 0.015;
+
         const goalNow = events.find((e) => min >= e.min - 0.6 && min <= e.min + 1.6);
-        let bx = midX + (attackX - midX) * Math.min(1, prog * 1.4);
-        let by = 0.5 + (cur.y - 0.5) * Math.sin(prog * Math.PI) + Math.sin(now / 160) * 0.02;
         if (goalNow) {
+          // Gol anı: top kesin olarak ağlara gider.
           const gx = goalNow.side === "h" ? 0.985 : 0.015;
           const k = Math.min(1, Math.max(0, (min - (goalNow.min - 0.6)) / 0.9));
           bx = bx + (gx - bx) * k;
           by = by + (0.5 - by) * k;
+        } else if (cur.kind === "miss" && cur.shotAt !== undefined) {
+          // Kaçan şut: top kaleye yaklaşır, kaleciye/dışarı çarpıp hızla geri sekiyor.
+          const gx = cur.side === "h" ? 0.95 : 0.05;
+          const approachStart = cur.shotAt - 0.5;
+          if (min >= approachStart && min <= cur.shotAt) {
+            const k = Math.min(1, Math.max(0, (min - approachStart) / 0.5));
+            bx = bx + (gx - bx) * k;
+          } else if (min > cur.shotAt && min <= cur.shotAt + 1.3) {
+            const back = cur.side === "h" ? 0.68 : 0.32;
+            const k2 = Math.min(1, (min - cur.shotAt) / 1.3);
+            bx = gx + (back - gx) * ease(k2);
+            missNow = min <= cur.shotAt + 0.9;
+          }
         }
+
         ballRef.current?.setAttribute("transform", `translate(${fx(bx).toFixed(1)} ${fy(by).toFixed(1)})`);
         // Takımlar topa doğru kayar.
         const shift = (bx - 0.5) * 0.36;
@@ -123,6 +179,11 @@ export function FootballPitch({
         if (goal && bannerText.current) {
           const who = goal.player ? `${goal.player} ⚽` : "GOOOL! ⚽";
           bannerText.current.textContent = goal.side === "h" ? `${who} (EV SAHİBİ)` : `${who} (DEPLASMAN)`;
+        }
+        if (missRef.current) missRef.current.style.opacity = !goal && missNow ? "1" : "0";
+        if (missNow && missText.current && cur) {
+          const label = cur.side === "h" ? "ŞUT KAÇTI! (EV SAHİBİ)" : "ŞUT KAÇTI! (DEPLASMAN)";
+          missText.current.textContent = label;
         }
       }
       if (clockRef.current) clockRef.current.textContent = `${Math.min(90, Math.floor(min))}'`;
@@ -218,6 +279,12 @@ export function FootballPitch({
         <rect x={W / 2 - 170} y={H / 2 - 28} width="340" height="56" rx="14" fill="#000" fillOpacity="0.72" stroke="#fde047" strokeWidth="2" />
         <text ref={bannerText} x={W / 2} y={H / 2 + 9} textAnchor="middle" fontSize="24" fontWeight="900" fill="#fde047">
           GOOOL!
+        </text>
+      </g>
+      <g ref={missRef} style={{ opacity: 0, transition: "opacity .2s" }}>
+        <rect x={W / 2 - 150} y={H / 2 - 24} width="300" height="48" rx="12" fill="#000" fillOpacity="0.68" stroke="#f87171" strokeWidth="2" />
+        <text ref={missText} x={W / 2} y={H / 2 + 8} textAnchor="middle" fontSize="19" fontWeight="800" fill="#f87171">
+          ŞUT KAÇTI!
         </text>
       </g>
     </svg>
