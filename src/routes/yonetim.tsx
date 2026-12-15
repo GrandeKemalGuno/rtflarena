@@ -15,6 +15,8 @@ import {
   addBanner,
   deleteBanner,
   getAllBanners,
+  getTeamRatings,
+  setTeamRating,
   type BannerDTO,
   resetSeason,
   addExtra,
@@ -54,13 +56,14 @@ import {
 
 export const Route = createFileRoute("/yonetim")({
       loader: async () => {
-    const [board, archive, stats, banners] = await Promise.all([
+    const [board, archive, stats, banners, ratings] = await Promise.all([
       getAdminBoard(),
       getArchive(),
       getAdminStats(),
       getAllBanners(),
+      getTeamRatings(),
     ]);
-    return { ...board, archivedMatches: archive.matches, stats, banners };
+    return { ...board, archivedMatches: archive.matches, stats, banners, ratings };
   },
   head: () => ({
     meta: [
@@ -160,6 +163,7 @@ function AdminPage() {
             </ul>
           )}
         </section>
+        <RatingsPanel ratings={board.ratings} onChange={refresh} />
         <BannerPanel banners={board.banners} onChange={refresh} />
         <ArchivePanel matches={board.archivedMatches} teams={board.teams} onChange={refresh} />
         <SeasonPanel onChange={refresh} />
@@ -181,6 +185,84 @@ async function shrinkBanner(file: File): Promise<string> {
   if (!ctx) throw new Error("canvas");
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/webp", 0.88);
+}
+
+function RatingsPanel({
+  ratings,
+  onChange,
+}: {
+  ratings: { id: string; name: string; logo: string | null; rating: number; custom: boolean }[];
+  onChange: () => Promise<void>;
+}) {
+  const save = useServerFn(setTeamRating);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function apply(teamId: string, rating: number | null) {
+    setBusyId(teamId);
+    try {
+      const res = await save({ data: { teamId, rating } });
+      if (res.ok) toast.success(rating === null ? "Varsayılan güce döndü." : "Takım gücü kaydedildi.");
+      else toast.error(res.error);
+      setValues((v) => {
+        const next = { ...v };
+        delete next[teamId];
+        return next;
+      });
+      await onChange();
+    } catch {
+      toast.error("Kaydedilemedi.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-red-400/35 bg-card p-4">
+      <h2 className="text-lg">⚽ Sanal futbol: takım güçleri</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        1 ile 100 arası bir güç ver. Güçlü takım daha sık kazanır, ama zayıf takım da sürpriz yapabilir; oranlar bu farka göre
+        otomatik hesaplanır. Ayarlamazsan her takıma sabit bir güç verilir.
+      </p>
+      {ratings.length === 0 ? (
+        <p className="mt-3 text-sm text-muted-foreground">Önce takım ekle.</p>
+      ) : (
+        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+          {ratings.map((t) => {
+            const v = values[t.id] ?? String(t.rating);
+            const n = Math.floor(Number(v));
+            const valid = Number.isFinite(n) && n >= 1 && n <= 100;
+            return (
+              <li key={t.id} className="flex items-center gap-2 rounded-lg bg-background/30 px-3 py-2">
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                  {t.name}
+                  {!t.custom && <span className="ml-1 text-[10px] font-normal text-muted-foreground">(varsayılan)</span>}
+                </span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={100}
+                  inputMode="numeric"
+                  value={v}
+                  aria-label={`${t.name} gücü`}
+                  className="h-8 w-16"
+                  onChange={(e) => setValues((x) => ({ ...x, [t.id]: e.target.value }))}
+                />
+                <Button type="button" size="sm" disabled={!valid || busyId === t.id || n === t.rating} onClick={() => void apply(t.id, n)}>
+                  Kaydet
+                </Button>
+                {t.custom && (
+                  <Button type="button" size="sm" variant="outline" disabled={busyId === t.id} onClick={() => void apply(t.id, null)}>
+                    ↺
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 function BannerPanel({ banners, onChange }: { banners: BannerDTO[]; onChange: () => Promise<void> }) {
