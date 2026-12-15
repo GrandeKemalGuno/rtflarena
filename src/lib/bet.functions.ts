@@ -6,13 +6,16 @@ import { z } from "zod";
 
 import { bonusForStreak } from "./streak";
 import {
+  defaultPlayers,
   defaultRating,
+  fillPlayers,
   lambdas,
   marketOdds,
   marketWins,
   VF_MAX_SELECTIONS,
   VF_MAX_STAKE,
   VF_PLAY_MS,
+  VF_TEAM_SIZE,
   vfRound,
   vfStartsAt,
   vfState,
@@ -509,17 +512,19 @@ function poissonSample(lambda: number, rand: () => number): number {
   return k - 1;
 }
 
-/** Maçın sonucu: güçlü takım daha olası kazanır, ama her maçta gizli bir form farkı vardır (sürprizler olur). */
-function vfSimulate(round: number, m: number, rh: number, ra: number) {
+/** Maçın sonucu: güçlü takım daha olası kazanır, ama her maçta gizli bir form farkı vardır (sürprizler olur). Goller rastgele bir kadro ismine atanır. */
+function vfSimulate(round: number, m: number, rh: number, ra: number, homePlayers?: string[], awayPlayers?: string[]) {
   const r = vfRand(`vf:${round}:${m}`);
   const lam = lambdas(rh, ra);
   const lh = lam.h * Math.exp((r.next() - 0.5) * 0.6);
   const la = lam.a * Math.exp((r.next() - 0.5) * 0.6);
   const hs = poissonSample(lh, r.next);
   const as = poissonSample(la, r.next);
+  const hp = homePlayers && homePlayers.length > 0 ? homePlayers : defaultPlayers();
+  const ap = awayPlayers && awayPlayers.length > 0 ? awayPlayers : defaultPlayers();
   const events: VfEvent[] = [];
-  for (let i = 0; i < hs; i++) events.push({ min: 1 + Math.floor(r.next() * 90), side: "h" });
-  for (let i = 0; i < as; i++) events.push({ min: 1 + Math.floor(r.next() * 90), side: "a" });
+  for (let i = 0; i < hs; i++) events.push({ min: 1 + Math.floor(r.next() * 90), side: "h", player: hp[Math.floor(r.next() * hp.length)] });
+  for (let i = 0; i < as; i++) events.push({ min: 1 + Math.floor(r.next() * 90), side: "a", player: ap[Math.floor(r.next() * ap.length)] });
   events.sort((a, b) => a.min - b.min);
   return { hs, as, events, seed: r.seed };
 }
@@ -533,11 +538,21 @@ async function vfRatings(db: Db): Promise<Record<string, number>> {
   return map;
 }
 
+let playersCache: { at: number; map: Record<string, string[]> } | null = null;
+async function vfPlayers(db: Db): Promise<Record<string, string[]>> {
+  if (playersCache && Date.now() - playersCache.at < 10_000) return playersCache.map;
+  await ensureVfBucket(db);
+  const map = (await vfRead<Record<string, string[]>>(db, "players.json")) ?? {};
+  playersCache = { at: Date.now(), map };
+  return map;
+}
+
 /** Turun maçları: takımlar karıştırılıp ikişer ikişer eşleştirilir (en fazla 3 maç). */
 async function vfFixtures(db: Db, round: number): Promise<VfFixture[]> {
-  const [{ data: teams, error }, ratings] = await Promise.all([
+  const [{ data: teams, error }, ratings, players] = await Promise.all([
     db.from("teams").select("id, name, logo").order("id"),
     vfRatings(db),
+    vfPlayers(db),
   ]);
   if (error) throw new Error(error.message);
   const list: VfTeam[] = (teams ?? []).map((t) => ({
@@ -545,6 +560,7 @@ async function vfFixtures(db: Db, round: number): Promise<VfFixture[]> {
     name: t.name,
     logo: t.logo,
     rating: ratings[t.id] ?? defaultRating(t.id),
+    players: fillPlayers(players[t.id]),
   }));
   const r = vfRand(`vf-fix:${round}`);
   for (let i = list.length - 1; i > 0; i--) {
@@ -567,6 +583,7 @@ async function settleVfBets(db: Db, playerId: string, now: number): Promise<VfSe
   if (!index || index.open.length === 0) return [];
   const results: VfSettled[] = [];
   const still: VfBet[] = [];
+  const players = await vfPlayers(db);
   let n = 0;
   for (const bet of index.open) {
     n += 1;
@@ -577,7 +594,9 @@ async function settleVfBets(db: Db, playerId: string, now: number): Promise<VfSe
     // Aynı bahis iki kez ödenmesin.
     const claim = await vfWrite(db, `paid/${playerId}-${bet.round}-${bet.m}-${bet.key}-${n}.json`, { at: now }, false);
     if (claim.error) continue;
-    const sim = vfSimulate(bet.round, bet.m, bet.rh, bet.ra);
+    const homePlayers = bet.homeId ? fillPlayers(players[bet.homeId]) : undefined;
+    const awayPlayers = bet.awayId ? fillPlayers(players[bet.awayId]) : undefined;
+    const sim = vfSimulate(bet.round, bet.m, bet.rh, bet.ra, homePlayers, awayPlayers);
     const won = marketWins(bet.key, sim.hs, sim.as);
     const payout = won ? Math.round(bet.stake * bet.odd) : 0;
     if (payout > 0) {
@@ -605,7 +624,7 @@ export const getVirtualRound = createServerFn({ method: "GET" }).handler(async (
   ]);
   // Sonuçlar bahisler kapanınca açıklanır.
   if (state !== "betting") {
-    for (const f of fixtures) f.result = vfSimulate(round, f.m, f.home.rating, f.away.rating);
+    for (const f of fixtures) f.result = vfSimulate(round, f.m, f.home.rating, f.away.rating, f.home.players, f.away.players);
   }
   const previous = await Promise.all(
     [1, 2, 3].map(async (back) => {
@@ -613,7 +632,7 @@ export const getVirtualRound = createServerFn({ method: "GET" }).handler(async (
       return {
         round: round - back,
         matches: fx.map((f) => {
-          const sim = vfSimulate(round - back, f.m, f.home.rating, f.away.rating);
+          const sim = vfSimulate(round - back, f.m, f.home.rating, f.away.rating, f.home.players, f.away.players);
           return { home: f.home.name, away: f.away.name, hs: sim.hs, as: sim.as };
         }),
       };
@@ -673,6 +692,8 @@ export const placeVirtualBets = createServerFn({ method: "POST" })
         away: f.away.name,
         rh: f.home.rating,
         ra: f.away.rating,
+        homeId: f.home.id,
+        awayId: f.away.id,
       });
     }
     if (fresh.length === 0) return { ok: false as const, error: "Bu seçimlere zaten oynadın." };
@@ -721,6 +742,46 @@ export const setTeamRating = createServerFn({ method: "POST" })
     const saved = await vfWrite(db, "ratings.json", map, true);
     if (saved.error) return { ok: false as const, error: "Kaydedilemedi." };
     ratingCache = null;
+    return { ok: true as const };
+  });
+
+/** Yönetici: takım kadroları (7 oyuncu ismi, verilmezse "Oyuncu 1..7" kullanılır). */
+export const getTeamPlayers = createServerFn({ method: "GET" }).handler(async () => {
+  await requireAdmin();
+  const db = await admin();
+  const [{ data: teams, error }, players] = await Promise.all([
+    db.from("teams").select("id, name, logo").order("name"),
+    vfPlayers(db),
+  ]);
+  if (error) throw new Error(error.message);
+  return (teams ?? []).map((t) => ({
+    id: t.id,
+    name: t.name,
+    logo: t.logo,
+    players: fillPlayers(players[t.id]),
+    custom: Boolean(players[t.id]),
+  }));
+});
+
+export const setTeamPlayers = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z
+      .object({
+        teamId: z.string().uuid(),
+        players: z.array(z.string().trim().max(24)).length(VF_TEAM_SIZE).nullable(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const db = await admin();
+    await ensureVfBucket(db);
+    const map = { ...((await vfRead<Record<string, string[]>>(db, "players.json")) ?? {}) };
+    if (data.players === null) delete map[data.teamId];
+    else map[data.teamId] = fillPlayers(data.players);
+    const saved = await vfWrite(db, "players.json", map, true);
+    if (saved.error) return { ok: false as const, error: "Kaydedilemedi." };
+    playersCache = null;
     return { ok: true as const };
   });
 
