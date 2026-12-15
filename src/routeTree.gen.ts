@@ -16,6 +16,7 @@ import { Route as CarkRouteImport } from './routes/cark'
 import { Route as GirisRouteImport } from './routes/giris'
 import { Route as NasilOynanirRouteImport } from './routes/nasil-oynanir'
 import { Route as PuanDurumuRouteImport } from './routes/puan-durumu'
+import { Route as SanalFutbolRouteImport } from './routes/sanal-futbol'
 import { Route as TahminlerimRouteImport } from './routes/tahminlerim'
 import { Route as YonetimRouteImport } from './routes/yonetim'
 import { Route as KuponIdRouteImport } from './routes/kupon.$id'
@@ -56,6 +57,11 @@ const PuanDurumuRoute = PuanDurumuRouteImport.update({
   path: '/puan-durumu',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SanalFutbolRoute = SanalFutbolRouteImport.update({
+  id: '/sanal-futbol',
+  path: '/sanal-futbol',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TahminlerimRoute = TahminlerimRouteImport.update({
   id: '/tahminlerim',
   path: '/tahminlerim',
@@ -85,6 +91,7 @@ export interface FileRoutesByFullPath {
   '/giris': typeof GirisRoute
   '/nasil-oynanir': typeof NasilOynanirRoute
   '/puan-durumu': typeof PuanDurumuRoute
+  '/sanal-futbol': typeof SanalFutbolRoute
   '/tahminlerim': typeof TahminlerimRoute
   '/yonetim': typeof YonetimRoute
   '/kupon/$id': typeof KuponIdRoute
@@ -98,6 +105,7 @@ export interface FileRoutesByTo {
   '/giris': typeof GirisRoute
   '/nasil-oynanir': typeof NasilOynanirRoute
   '/puan-durumu': typeof PuanDurumuRoute
+  '/sanal-futbol': typeof SanalFutbolRoute
   '/tahminlerim': typeof TahminlerimRoute
   '/yonetim': typeof YonetimRoute
   '/kupon/$id': typeof KuponIdRoute
@@ -112,6 +120,7 @@ export interface FileRoutesById {
   '/giris': typeof GirisRoute
   '/nasil-oynanir': typeof NasilOynanirRoute
   '/puan-durumu': typeof PuanDurumuRoute
+  '/sanal-futbol': typeof SanalFutbolRoute
   '/tahminlerim': typeof TahminlerimRoute
   '/yonetim': typeof YonetimRoute
   '/kupon/$id': typeof KuponIdRoute
@@ -127,6 +136,7 @@ export interface FileRouteTypes {
     | '/giris'
     | '/nasil-oynanir'
     | '/puan-durumu'
+    | '/sanal-futbol'
     | '/tahminlerim'
     | '/yonetim'
     | '/kupon/$id'
@@ -140,6 +150,7 @@ export interface FileRouteTypes {
     | '/giris'
     | '/nasil-oynanir'
     | '/puan-durumu'
+    | '/sanal-futbol'
     | '/tahminlerim'
     | '/yonetim'
     | '/kupon/$id'
@@ -153,6 +164,7 @@ export interface FileRouteTypes {
     | '/giris'
     | '/nasil-oynanir'
     | '/puan-durumu'
+    | '/sanal-futbol'
     | '/tahminlerim'
     | '/yonetim'
     | '/kupon/$id'
@@ -167,6 +179,7 @@ export interface RootRouteChildren {
   GirisRoute: typeof GirisRoute
   NasilOynanirRoute: typeof NasilOynanirRoute
   PuanDurumuRoute: typeof PuanDurumuRoute
+  SanalFutbolRoute: typeof SanalFutbolRoute
   TahminlerimRoute: typeof TahminlerimRoute
   YonetimRoute: typeof YonetimRoute
   KuponIdRoute: typeof KuponIdRoute
@@ -224,6 +237,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PuanDurumuRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sanal-futbol': {
+      id: '/sanal-futbol'
+      path: '/sanal-futbol'
+      fullPath: '/sanal-futbol'
+      preLoaderRoute: typeof SanalFutbolRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tahminlerim': {
       id: '/tahminlerim'
       path: '/tahminlerim'
@@ -263,6 +283,7 @@ const rootRouteChildren: RootRouteChildren = {
   GirisRoute: GirisRoute,
   NasilOynanirRoute: NasilOynanirRoute,
   PuanDurumuRoute: PuanDurumuRoute,
+  SanalFutbolRoute: SanalFutbolRoute,
   TahminlerimRoute: TahminlerimRoute,
   YonetimRoute: YonetimRoute,
   KuponIdRoute: KuponIdRoute,
