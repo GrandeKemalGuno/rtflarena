@@ -1,7 +1,91 @@
 import { useEffect, useMemo, useRef } from "react";
 
-import type { VfEvent } from "@/lib/vfootball";
+/* ---------------- Zamanlama ve Limitler ---------------- */
+export const VF_CYCLE_MS = 3 * 60 * 1000; // 3 dakikalık döngü
+export const VF_BET_MS = 2 * 60 * 1000;   // İlk 2 dakika bahisler açık
+export const VF_PLAY_MS = 60 * 1000;      // 1 dakika maç animasyonu
+export const VF_MAX_STAKE = 500;
+export const VF_MAX_SELECTIONS = 6;
 
+export type MarketKey = "1" | "X" | "2" | "over" | "under" | "btts_yes" | "btts_no";
+export type VfEvent = { min: number; side: "h" | "a" };
+export type VfTeam = { id: string; name: string; logo: string | null; rating: number };
+export type VfFixture = {
+  m: number;
+  home: VfTeam;
+  away: VfTeam;
+  odds: Record<MarketKey, number>;
+  result: { hs: number; as: number; events: VfEvent[]; seed: number } | null;
+};
+export type VfBet = {
+  round: number;
+  m: number;
+  key: MarketKey;
+  stake: number;
+  odd: number;
+  home: string;
+  away: string;
+  rh: number;
+  ra: number;
+};
+
+export function vfRound(now: number): number {
+  return Math.floor(now / VF_CYCLE_MS);
+}
+export function vfStartsAt(round: number): number {
+  return round * VF_CYCLE_MS + VF_BET_MS;
+}
+
+export type VfState = "betting" | "playing" | "finished";
+export function vfState(now: number): VfState {
+  const startsAt = vfStartsAt(vfRound(now));
+  if (now < startsAt) return "betting";
+  if (now < startsAt + VF_PLAY_MS) return "playing";
+  return "finished";
+}
+
+export function defaultRating(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return 50 + Math.abs(h % 41);
+}
+
+export function lambdas(rh: number, ra: number) {
+  const diff = (rh - ra) / 30;
+  const h = Math.max(0.4, Math.min(3.5, 1.4 + diff * 0.6));
+  const a = Math.max(0.3, Math.min(3.0, 1.0 - diff * 0.5));
+  return { h, a };
+}
+
+export function marketOdds(rh: number, ra: number): Record<MarketKey, number> {
+  const diff = (rh - ra) / 30;
+  const homeProb = 0.45 + diff * 0.15;
+  const awayProb = 0.28 - diff * 0.12;
+  const drawProb = 0.27;
+  const clampOdd = (p: number) => Math.max(1.1, Math.min(12.0, Math.round((0.92 / Math.max(0.08, p)) * 100) / 100));
+  return {
+    "1": clampOdd(homeProb),
+    "X": clampOdd(drawProb),
+    "2": clampOdd(awayProb),
+    "over": 1.85,
+    "under": 1.85,
+    "btts_yes": 1.75,
+    "btts_no": 1.95,
+  };
+}
+
+export function marketWins(key: string, hs: number, as: number): boolean {
+  if (key === "1") return hs > as;
+  if (key === "X") return hs === as;
+  if (key === "2") return as > hs;
+  if (key === "over") return hs + as > 2.5;
+  if (key === "under") return hs + as < 2.5;
+  if (key === "btts_yes") return hs > 0 && as > 0;
+  if (key === "btts_no") return hs === 0 || as === 0;
+  return false;
+}
+
+/* ---------------- Saha Görseli (Pitch) ---------------- */
 const W = 800;
 const H = 460;
 const PAD = 36;
@@ -22,7 +106,6 @@ const hue = (id: string) => {
   return (h >>> 0) % 360;
 };
 
-// 4-3-3 dizilişi (0 = kendi kalesi, 1 = rakip kalesi). y: 0–1 enine.
 const FORMATION = [
   [0.04, 0.5],
   [0.2, 0.15], [0.17, 0.38], [0.17, 0.62], [0.2, 0.85],
@@ -32,7 +115,6 @@ const FORMATION = [
 
 type Phase = { from: number; to: number; side: "h" | "a"; x: number; y: number };
 
-/** Topun oynanış planı: dakika dakika kimin hücum ettiği; gol dakikalarında top ağlara gider. */
 function buildPhases(seed: number, strongH: number, events: VfEvent[]): Phase[] {
   const rand = seeded(seed);
   const phases: Phase[] = [];
@@ -62,7 +144,6 @@ export function FootballPitch({
   strongHome: number;
   homeId: string;
   awayId: string;
-  /** Anlık maç dakikası (0–90); sunucu saatine göre dışarıdan verilir. */
   minute: () => number;
   hs: () => number;
   as: () => number;
@@ -86,7 +167,6 @@ export function FootballPitch({
       const cur = phases.find((p) => min >= p.from && min < p.to) ?? phases[phases.length - 1];
       if (cur) {
         const prog = Math.min(1, (min - cur.from) / (cur.to - cur.from));
-        // Top: ev sahibi sol → sağ saldırır, deplasman sağ → sol.
         const attackX = cur.side === "h" ? cur.x : 1 - cur.x;
         const midX = 0.5;
         const goalNow = events.find((e) => min >= e.min - 0.6 && min <= e.min + 1.6);
@@ -99,7 +179,6 @@ export function FootballPitch({
           by = by + (0.5 - by) * k;
         }
         ballRef.current?.setAttribute("transform", `translate(${fx(bx).toFixed(1)} ${fy(by).toFixed(1)})`);
-        // Takımlar topa doğru kayar.
         const shift = (bx - 0.5) * 0.36;
         for (let t = 0; t < 2; t++) {
           const dir = t === 0 ? 1 : -1;
@@ -115,7 +194,7 @@ export function FootballPitch({
         }
         const goal = events.find((e) => min >= e.min && min <= e.min + 2.2);
         if (bannerRef.current) bannerRef.current.style.opacity = goal ? "1" : "0";
-        if (goal && bannerText.current) bannerText.current.textContent = goal.side === "h" ? "GOOOL! ⚽ (EV SAHİBİ)" : "GOOOL! ⚽ (DEPLASMAN)";
+        if (goal && bannerText.current) bannerText.current.textContent = goal.side === "h" ? "GOOOL! ⚽" : "GOOOL! ⚽";
       }
       if (clockRef.current) clockRef.current.textContent = `${Math.min(90, Math.floor(min))}'`;
       if (scoreRef.current) scoreRef.current.textContent = `${hs()} - ${as()}`;
@@ -151,48 +230,30 @@ export function FootballPitch({
         <path d={`M${PAD + 110} ${H / 2 - 40} A52 52 0 0 1 ${PAD + 110} ${H / 2 + 40}`} />
         <path d={`M${W - PAD - 110} ${H / 2 - 40} A52 52 0 0 0 ${W - PAD - 110} ${H / 2 + 40}`} />
       </g>
-      {/* Kaleler */}
       <rect x={PAD - 14} y={H / 2 - 30} width="14" height="60" fill="#ffffff22" stroke="#fff" strokeWidth="2" />
       <rect x={W - PAD} y={H / 2 - 30} width="14" height="60" fill="#ffffff22" stroke="#fff" strokeWidth="2" />
       <rect width={W} height={H} fill="url(#pitchFlood)" pointerEvents="none" />
-
-      {/* Oyuncular */}
       {[0, 1].flatMap((t) =>
         FORMATION.map((_, i) => (
-          <g
-            key={`${t}-${i}`}
-            ref={(el) => {
-              playerRefs.current[t * 11 + i] = el;
-            }}
-          >
+          <g key={`${t}-${i}`} ref={(el) => { playerRefs.current[t * 11 + i] = el; }}>
             <circle r="8.5" fill={`hsl(${t === 0 ? hh : ah} 80% ${i === 0 ? 30 : 52}%)`} stroke="#0b1020" strokeWidth="1.5" />
             <circle r="3" cy="-1" fill="#fff" fillOpacity="0.5" />
           </g>
         )),
       )}
-
-      {/* Top */}
       <g ref={ballRef}>
         <ellipse cy="8" rx="6" ry="2.2" fill="#000" fillOpacity="0.35" />
         <circle r="6.2" fill="#fff" stroke="#111" strokeWidth="1.2" />
         <circle r="2.2" fill="#111" />
       </g>
-
-      {/* Skor tabelası */}
       <g>
         <rect x={W / 2 - 62} y="4" width="124" height="28" rx="8" fill="#0f172a" fillOpacity="0.92" stroke="#fbbf24" strokeWidth="1.4" />
-        <text ref={scoreRef} x={W / 2 - 8} y="23" textAnchor="middle" fontSize="17" fontWeight="800" fill="#fff">
-          0 - 0
-        </text>
-        <text ref={clockRef} x={W / 2 + 40} y="23" textAnchor="middle" fontSize="13" fontWeight="700" fill="#fbbf24">
-          0'
-        </text>
+        <text ref={scoreRef} x={W / 2 - 8} y="23" textAnchor="middle" fontSize="17" fontWeight="800" fill="#fff">0 - 0</text>
+        <text ref={clockRef} x={W / 2 + 40} y="23" textAnchor="middle" fontSize="13" fontWeight="700" fill="#fbbf24">0'</text>
       </g>
       <g ref={bannerRef} style={{ opacity: 0, transition: "opacity .2s" }}>
         <rect x={W / 2 - 170} y={H / 2 - 28} width="340" height="56" rx="14" fill="#000" fillOpacity="0.72" stroke="#fde047" strokeWidth="2" />
-        <text ref={bannerText} x={W / 2} y={H / 2 + 9} textAnchor="middle" fontSize="24" fontWeight="900" fill="#fde047">
-          GOOOL!
-        </text>
+        <text ref={bannerText} x={W / 2} y={H / 2 + 9} textAnchor="middle" fontSize="24" fontWeight="900" fill="#fde047">GOOOL!</text>
       </g>
     </svg>
   );
