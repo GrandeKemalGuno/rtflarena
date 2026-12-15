@@ -15,7 +15,9 @@ import {
   addBanner,
   deleteBanner,
   getAllBanners,
+  getTeamPlayers,
   getTeamRatings,
+  setTeamPlayers,
   setTeamRating,
   type BannerDTO,
   resetSeason,
@@ -56,14 +58,15 @@ import {
 
 export const Route = createFileRoute("/yonetim")({
       loader: async () => {
-    const [board, archive, stats, banners, ratings] = await Promise.all([
+    const [board, archive, stats, banners, ratings, players] = await Promise.all([
       getAdminBoard(),
       getArchive(),
       getAdminStats(),
       getAllBanners(),
       getTeamRatings(),
+      getTeamPlayers(),
     ]);
-    return { ...board, archivedMatches: archive.matches, stats, banners, ratings };
+    return { ...board, archivedMatches: archive.matches, stats, banners, ratings, players };
   },
   head: () => ({
     meta: [
@@ -164,6 +167,7 @@ function AdminPage() {
           )}
         </section>
         <RatingsPanel ratings={board.ratings} onChange={refresh} />
+        <PlayersPanel players={board.players} onChange={refresh} />
         <BannerPanel banners={board.banners} onChange={refresh} />
         <ArchivePanel matches={board.archivedMatches} teams={board.teams} onChange={refresh} />
         <SeasonPanel onChange={refresh} />
@@ -255,6 +259,108 @@ function RatingsPanel({
                   <Button type="button" size="sm" variant="outline" disabled={busyId === t.id} onClick={() => void apply(t.id, null)}>
                     ↺
                   </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function PlayersPanel({
+  players,
+  onChange,
+}: {
+  players: { id: string; name: string; logo: string | null; players: string[]; custom: boolean }[];
+  onChange: () => Promise<void>;
+}) {
+  const save = useServerFn(setTeamPlayers);
+  const [open, setOpen] = useState<string | null>(null);
+  const [values, setValues] = useState<Record<string, string[]>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  function rowValues(t: { id: string; players: string[] }) {
+    return values[t.id] ?? t.players;
+  }
+
+  async function apply(teamId: string, next: string[] | null) {
+    setBusyId(teamId);
+    try {
+      const res = await save({ data: { teamId, players: next } });
+      if (res.ok) toast.success(next === null ? "Varsayılan kadroya döndü." : "Kadro kaydedildi.");
+      else toast.error(res.error);
+      setValues((v) => {
+        const n = { ...v };
+        delete n[teamId];
+        return n;
+      });
+      await onChange();
+    } catch {
+      toast.error("Kaydedilemedi.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-red-400/35 bg-card p-4">
+      <h2 className="text-lg">🏃 Sanal futbol: 7'ye 7 kadrolar</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Her takıma 7 oyuncu ismi ver; goller sahada bu isimlerden birine yazılır. Ayarlamazsan "Oyuncu 1..7" kullanılır.
+      </p>
+      {players.length === 0 ? (
+        <p className="mt-3 text-sm text-muted-foreground">Önce takım ekle.</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {players.map((t) => {
+            const v = rowValues(t);
+            const dirty = JSON.stringify(v) !== JSON.stringify(t.players);
+            const isOpen = open === t.id;
+            return (
+              <li key={t.id} className="rounded-lg bg-background/30 p-3">
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-2 text-left"
+                  onClick={() => setOpen(isOpen ? null : t.id)}
+                >
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                    {t.name}
+                    {!t.custom && <span className="ml-1 text-[10px] font-normal text-muted-foreground">(varsayılan)</span>}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{isOpen ? "Gizle" : "Kadroyu düzenle"}</span>
+                </button>
+                {isOpen && (
+                  <div className="mt-3 space-y-2">
+                    <div className="grid gap-1.5 sm:grid-cols-2">
+                      {Array.from({ length: 7 }, (_, i) => (
+                        <Input
+                          key={i}
+                          value={v[i] ?? ""}
+                          maxLength={24}
+                          placeholder={`Oyuncu ${i + 1}`}
+                          aria-label={`${t.name} ${i + 1}. oyuncu`}
+                          className="h-8"
+                          onChange={(e) => {
+                            const next = [...v];
+                            next[i] = e.target.value;
+                            setValues((x) => ({ ...x, [t.id]: next }));
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" disabled={!dirty || busyId === t.id} onClick={() => void apply(t.id, v)}>
+                        Kaydet
+                      </Button>
+                      {t.custom && (
+                        <Button type="button" size="sm" variant="outline" disabled={busyId === t.id} onClick={() => void apply(t.id, null)}>
+                          Varsayılana dön
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 )}
               </li>
             );
