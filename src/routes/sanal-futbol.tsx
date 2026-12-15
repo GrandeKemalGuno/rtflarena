@@ -197,3 +197,236 @@ function VirtualFootballPage() {
         </div>
 
         {fixtures.length === 0 ? (
+          <p className="match-card p-8 text-center text-muted-foreground">
+            {sameRound ? "Sanal maç için en az 2 takım gerekiyor. Yönetimden takım ekle." : "Maçlar hazırlanıyor…"}
+          </p>
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
+            <div className="space-y-4">
+              {/* Saha */}
+              {watched && (
+                <section className="match-card space-y-2 p-3" aria-label="Saha">
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="truncate font-semibold">
+                      {watched.home.name} – {watched.away.name}
+                    </span>
+                    <span className="text-xs text-muted-foreground">Sahada izlenen maç</span>
+                  </div>
+                  <FootballPitch
+                    key={`${round}-${watched.m}-${watched.result ? "r" : "w"}`}
+                    seed={watched.result?.seed ?? 1}
+                    events={watched.result?.events ?? []}
+                    strongHome={Math.min(0.8, Math.max(0.2, watched.home.rating / (watched.home.rating + watched.away.rating)))}
+                    homeId={watched.home.id}
+                    awayId={watched.away.id}
+                    homePlayers={watched.home.players}
+                    awayPlayers={watched.away.players}
+                    minute={watched.result ? minuteFor : () => 0}
+                    hs={scoreAt(watched, "h")}
+                    as={scoreAt(watched, "a")}
+                  />
+                </section>
+              )}
+
+              {/* Maçlar */}
+              {fixtures.map((f) => {
+                const min = Math.floor(minuteFor());
+                const hs = f.result ? f.result.events.filter((e) => e.side === "h" && e.min <= minuteFor()).length : null;
+                const as = f.result ? f.result.events.filter((e) => e.side === "a" && e.min <= minuteFor()).length : null;
+                return (
+                  <article key={f.m} className={cn("match-card match-red overflow-hidden", watch === f.m && "ring-1 ring-primary/60")}>
+                    <button
+                      type="button"
+                      onClick={() => setWatch(f.m)}
+                      className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-4 text-center"
+                      aria-label={`${f.home.name} ${f.away.name} maçını sahada izle`}
+                    >
+                      <span className="flex min-w-0 flex-col items-center gap-1.5">
+                        <TeamLogo name={f.home.name} logo={f.home.logo} className="size-12" />
+                        <span className="w-full truncate text-sm font-semibold">{f.home.name}</span>
+                      </span>
+                      <span className="min-w-20">
+                        {f.result && state !== "betting" ? (
+                          <>
+                            <span className="block font-display text-3xl tabular-nums">
+                              {hs}-{as}
+                            </span>
+                            <span className="text-xs font-semibold text-accent">
+                              {state === "finished" ? "MS" : `${Math.min(90, min)}'`}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="font-display text-2xl text-muted-foreground">VS</span>
+                        )}
+                      </span>
+                      <span className="flex min-w-0 flex-col items-center gap-1.5">
+                        <TeamLogo name={f.away.name} logo={f.away.logo} className="size-12" />
+                        <span className="w-full truncate text-sm font-semibold">{f.away.name}</span>
+                      </span>
+                    </button>
+                    <div className="px-4">
+                      <Strength home={f.home.rating} away={f.away.rating} />
+                    </div>
+                    <div className="grid gap-3 border-t border-border bg-background/30 p-4 sm:grid-cols-2">
+                      {VF_MARKETS.map((mk) => (
+                        <div key={mk.id} className={mk.id === "ms" ? "sm:col-span-2" : undefined}>
+                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            {mk.title}
+                          </p>
+                          <div className="flex gap-2">
+                            {mk.options.map((o) => {
+                              const active = selected.some((s) => s.m === f.m && s.key === o.key);
+                              const played = playedKeys.has(`${f.m}:${o.key}`);
+                              return (
+                                <button
+                                  key={o.key}
+                                  type="button"
+                                  disabled={!canBet || played}
+                                  aria-pressed={active}
+                                  onClick={() => toggle(f.m, o.key)}
+                                  className={cn(
+                                    "flex flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all disabled:cursor-not-allowed disabled:opacity-60",
+                                    active
+                                      ? "border-primary bg-primary text-primary-foreground shadow-[0_0_24px_-6px_var(--primary)]"
+                                      : played
+                                        ? "border-accent/60 bg-accent/10"
+                                        : "border-white/15 bg-white/10 hover:-translate-y-0.5 hover:border-primary/70 hover:bg-primary/15",
+                                  )}
+                                >
+                                  <span className="text-xs font-medium">{played ? `✓ ${o.label}` : o.label}</span>
+                                  <span className="text-base font-bold tabular-nums">{formatOdd(f.odds[o.key])}x</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Kupon */}
+            <aside className="space-y-4">
+              <section className="match-card space-y-3 p-4 lg:sticky lg:top-4">
+                <h2 className="text-lg">🎟️ Kuponun</h2>
+                {data.viewer.isAdmin ? (
+                  <p className="text-sm text-muted-foreground">Yöneticiler izleyebilir ama bahis oynayamaz.</p>
+                ) : (
+                  <>
+                    {selected.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">Oran butonlarına dokunarak seçim yap.</p>
+                    ) : (
+                      <ul className="space-y-1.5 text-sm">
+                        {selected.map((s) => {
+                          const f = fixtures[s.m];
+                          return (
+                            <li key={`${s.m}${s.key}`} className="flex justify-between gap-2 rounded-lg bg-secondary px-3 py-2">
+                              <span className="min-w-0 truncate">
+                                {f?.home.name}–{f?.away.name}
+                                <span className="text-muted-foreground"> · {marketLabel(s.key)}</span>
+                              </span>
+                              <span className="shrink-0 font-semibold">{f ? formatOdd(f.odds[s.key]) : ""}x</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <div className="space-y-2">
+                      <label htmlFor="vf-stake" className="text-sm font-semibold">
+                        Her bahis için puan <span className="font-normal text-muted-foreground">(en fazla {VF_MAX_STAKE})</span>
+                      </label>
+                      <input
+                        id="vf-stake"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={VF_MAX_STAKE}
+                        value={stake}
+                        onChange={(e) => setStake(e.target.value)}
+                        disabled={!canBet}
+                        className="h-10 w-full rounded-lg border border-border bg-secondary px-3 text-sm"
+                      />
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[10, 50, 100].map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            disabled={!canBet}
+                            onClick={() => setStake(String(v))}
+                            className="rounded-lg border border-border bg-secondary px-2 py-1.5 text-xs font-semibold hover:border-primary/60 disabled:opacity-60"
+                          >
+                            {v}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={!canBet}
+                          onClick={() => setStake(String(VF_MAX_STAKE))}
+                          className="rounded-lg border border-accent/50 bg-accent/10 px-2 py-1.5 text-xs font-semibold text-accent disabled:opacity-60"
+                        >
+                          Max
+                        </button>
+                      </div>
+                    </div>
+                    {selected.length > 0 && (
+                      <p className="text-center text-sm">
+                        Toplam: <span className="font-bold text-accent">{formatPoints(total)} puan</span>
+                      </p>
+                    )}
+                    <Button className="w-full" size="lg" disabled={!canBet || busy || selected.length === 0} onClick={() => void submit()}>
+                      {state !== "betting" ? "Bahisler kapalı" : busy ? "Gönderiliyor…" : "Bahsi oyna"}
+                    </Button>
+                    <p className="text-center text-xs text-muted-foreground">Bakiyen: {formatPoints(data.viewer.balance)} puan</p>
+                  </>
+                )}
+              </section>
+
+              {mine.length > 0 && (
+                <section className="match-card space-y-2 p-4">
+                  <h2 className="text-base">Bu turdaki bahislerin</h2>
+                  <ul className="space-y-1.5 text-xs">
+                    {mine.map((b, i) => (
+                      <li key={i} className="flex justify-between gap-2 rounded-lg bg-black/25 px-3 py-1.5">
+                        <span className="min-w-0 truncate">
+                          {b.home}–{b.away} · {marketLabel(b.key)}
+                        </span>
+                        <span className="shrink-0 font-semibold">
+                          {formatPoints(b.stake)} × {formatOdd(b.odd)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </aside>
+          </div>
+        )}
+
+        {data.previous.some((p) => p.matches.length > 0) && (
+          <section aria-label="Önceki turlar" className="match-card space-y-2 p-4">
+            <h2 className="text-lg">📊 Önceki turların sonuçları</h2>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {data.previous.map((p) => (
+                <div key={p.round} className="space-y-1 rounded-lg bg-black/25 p-3 text-xs">
+                  <p className="font-semibold text-muted-foreground">Tur #{p.round % 100000}</p>
+                  {p.matches.map((m, i) => (
+                    <p key={i} className="flex justify-between gap-2">
+                      <span className="truncate">
+                        {m.home} – {m.away}
+                      </span>
+                      <span className="shrink-0 font-bold tabular-nums">
+                        {m.hs}-{m.as}
+                      </span>
+                    </p>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
