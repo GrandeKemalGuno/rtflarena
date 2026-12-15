@@ -1,9 +1,9 @@
 /** Sanal futbol: her dakika 3 maç. Süre ve olasılık hesapları hem sunucuda hem tarayıcıda kullanılır. */
-export const VF_CYCLE_MS = 70_000;
+export const VF_CYCLE_MS = 90_000;
 /** İlk 24 saniye bahis açık. */
 export const VF_BET_MS = 24_000;
-/** Maçlar 40 saniyede oynanır (90 dakika hızlandırılmış, daha yavaş ve izlenebilir — pas, top kapma, kaçan şut vb. görülebilsin diye). */
-export const VF_PLAY_MS = 40_000;
+/** Maçlar 60 saniyede oynanır (90 dakika hızlandırılmış, iyice yavaşlatılmış — pas, top kapma, kaçan şut rahatça görülsün diye). */
+export const VF_PLAY_MS = 60_000;
 export const VF_MAX_STAKE = 200;
 export const VF_MAX_SELECTIONS = 6;
 export const VF_MARGIN = 0.95; // bahis oranlarının geri ödeme yüzdesi (kasa değil, gerçek olasılık)
