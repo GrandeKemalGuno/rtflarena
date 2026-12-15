@@ -14,7 +14,7 @@ const tabClass =
 const activeTab = { className: "bg-secondary text-foreground" };
 
 /** Üst menü. showBanner verilirse menünün altında kadro görseli de çıkar. */
-export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; showBanner?: boolean }) {
+export function SiteHeader({ viewer, showBanner = false }: { viewer?: Viewer; showBanner?: boolean }) {
   const router = useRouter();
   const doLogout = useServerFn(logout);
 
@@ -62,32 +62,36 @@ export function SiteHeader({ viewer, showBanner = false }: { viewer: Viewer; sho
             <Link to="/nasil-oynanir" activeProps={activeTab} className={tabClass}>
               Kurallar
             </Link>
-            {viewer.isAdmin && (
+            {viewer?.isAdmin && (
               <Link to="/yonetim" activeProps={activeTab} className={`${tabClass} text-accent`}>
                 Yönetim
               </Link>
             )}
           </nav>
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
-            <p className="rounded-md border border-gem/60 bg-gem/10 px-2.5 py-1 text-sm font-bold">
-              <Gems value={viewer.balance} />
-            </p>
-            {viewer.isAdmin ? (
-              <span className="hidden max-w-32 truncate text-sm text-muted-foreground sm:inline">{viewer.name}</span>
-            ) : (
-              <Link
-                to="/oyuncu/$id"
-                params={{ id: viewer.id }}
-                title="Profilim"
-                className="flex items-center gap-2 rounded-full text-sm text-muted-foreground hover:text-foreground"
-              >
-                <AvatarImage id={viewer.id} name={viewer.name} className="size-8 text-xs" />
-                <span className="hidden max-w-32 truncate sm:inline">{viewer.name}</span>
-              </Link>
+            {viewer && (
+              <>
+                <p className="rounded-md border border-gem/60 bg-gem/10 px-2.5 py-1 text-sm font-bold">
+                  <Gems value={viewer.balance} />
+                </p>
+                {viewer.isAdmin ? (
+                  <span className="hidden max-w-32 truncate text-sm text-muted-foreground sm:inline">{viewer.name}</span>
+                ) : (
+                  <Link
+                    to="/oyuncu/$id"
+                    params={{ id: viewer.id }}
+                    title="Profilim"
+                    className="flex items-center gap-2 rounded-full text-sm text-muted-foreground hover:text-foreground"
+                  >
+                    <AvatarImage id={viewer.id} name={viewer.name} className="size-8 text-xs" />
+                    <span className="hidden max-w-32 truncate sm:inline">{viewer.name}</span>
+                  </Link>
+                )}
+                <Button variant="ghost" size="sm" onClick={handleLogout}>
+                  <LogOut /> Çıkış
+                </Button>
+              </>
             )}
-            <Button variant="ghost" size="sm" onClick={handleLogout}>
-              <LogOut /> Çıkış
-            </Button>
           </div>
         </div>
       </header>
