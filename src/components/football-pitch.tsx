@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 
-import type { VfEvent } from "@/lib/vfootball";
+import { VF_TEAM_SIZE, type VfEvent } from "@/lib/vfootball";
 
 const W = 800;
 const H = 460;
@@ -22,12 +22,12 @@ const hue = (id: string) => {
   return (h >>> 0) % 360;
 };
 
-// 4-3-3 dizilişi (0 = kendi kalesi, 1 = rakip kalesi). y: 0–1 enine.
+// 7'ye 7 için 1-3-2-1 dizilişi (kaleci + 3 defans + 2 orta saha + 1 forvet). 0 = kendi kalesi, 1 = rakip kalesi. y: 0–1 enine.
 const FORMATION = [
   [0.04, 0.5],
-  [0.2, 0.15], [0.17, 0.38], [0.17, 0.62], [0.2, 0.85],
-  [0.38, 0.25], [0.34, 0.5], [0.38, 0.75],
-  [0.58, 0.18], [0.62, 0.5], [0.58, 0.82],
+  [0.22, 0.18], [0.2, 0.5], [0.22, 0.82],
+  [0.44, 0.32], [0.44, 0.68],
+  [0.64, 0.5],
 ] as const;
 
 type Phase = { from: number; to: number; side: "h" | "a"; x: number; y: number };
@@ -53,6 +53,8 @@ export function FootballPitch({
   strongHome,
   homeId,
   awayId,
+  homePlayers,
+  awayPlayers,
   minute,
   hs,
   as,
@@ -62,6 +64,9 @@ export function FootballPitch({
   strongHome: number;
   homeId: string;
   awayId: string;
+  /** 7 oyunculuk kadro isimleri; verilmezse "Oyuncu 1..7" gösterilir. */
+  homePlayers?: string[];
+  awayPlayers?: string[];
   /** Anlık maç dakikası (0–90); sunucu saatine göre dışarıdan verilir. */
   minute: () => number;
   hs: () => number;
@@ -104,7 +109,7 @@ export function FootballPitch({
         for (let t = 0; t < 2; t++) {
           const dir = t === 0 ? 1 : -1;
           FORMATION.forEach(([px, py], i) => {
-            const el = playerRefs.current[t * 11 + i];
+            const el = playerRefs.current[t * VF_TEAM_SIZE + i];
             if (!el) return;
             const baseX = t === 0 ? px * 0.82 + 0.02 : 1 - (px * 0.82 + 0.02);
             const x = Math.min(0.97, Math.max(0.03, baseX + shift * (i === 0 ? 0.2 : 1)));
@@ -115,7 +120,10 @@ export function FootballPitch({
         }
         const goal = events.find((e) => min >= e.min && min <= e.min + 2.2);
         if (bannerRef.current) bannerRef.current.style.opacity = goal ? "1" : "0";
-        if (goal && bannerText.current) bannerText.current.textContent = goal.side === "h" ? "GOOOL! ⚽ (EV SAHİBİ)" : "GOOOL! ⚽ (DEPLASMAN)";
+        if (goal && bannerText.current) {
+          const who = goal.player ? `${goal.player} ⚽` : "GOOOL! ⚽";
+          bannerText.current.textContent = goal.side === "h" ? `${who} (EV SAHİBİ)` : `${who} (DEPLASMAN)`;
+        }
       }
       if (clockRef.current) clockRef.current.textContent = `${Math.min(90, Math.floor(min))}'`;
       if (scoreRef.current) scoreRef.current.textContent = `${hs()} - ${as()}`;
@@ -158,17 +166,22 @@ export function FootballPitch({
 
       {/* Oyuncular */}
       {[0, 1].flatMap((t) =>
-        FORMATION.map((_, i) => (
-          <g
-            key={`${t}-${i}`}
-            ref={(el) => {
-              playerRefs.current[t * 11 + i] = el;
-            }}
-          >
-            <circle r="8.5" fill={`hsl(${t === 0 ? hh : ah} 80% ${i === 0 ? 30 : 52}%)`} stroke="#0b1020" strokeWidth="1.5" />
-            <circle r="3" cy="-1" fill="#fff" fillOpacity="0.5" />
-          </g>
-        )),
+        FORMATION.map((_, i) => {
+          const roster = t === 0 ? homePlayers : awayPlayers;
+          const label = roster?.[i] ?? `Oyuncu ${i + 1}`;
+          return (
+            <g
+              key={`${t}-${i}`}
+              ref={(el) => {
+                playerRefs.current[t * VF_TEAM_SIZE + i] = el;
+              }}
+            >
+              <title>{label}</title>
+              <circle r="8.5" fill={`hsl(${t === 0 ? hh : ah} 80% ${i === 0 ? 30 : 52}%)`} stroke="#0b1020" strokeWidth="1.5" />
+              <circle r="3" cy="-1" fill="#fff" fillOpacity="0.5" />
+            </g>
+          );
+        }),
       )}
 
       {/* Top */}
