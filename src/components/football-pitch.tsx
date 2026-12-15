@@ -179,6 +179,19 @@ export function FootballPitch({
               <title>{label}</title>
               <circle r="8.5" fill={`hsl(${t === 0 ? hh : ah} 80% ${i === 0 ? 30 : 52}%)`} stroke="#0b1020" strokeWidth="1.5" />
               <circle r="3" cy="-1" fill="#fff" fillOpacity="0.5" />
+              <text
+                y="19"
+                textAnchor="middle"
+                fontSize="8.5"
+                fontWeight="700"
+                fill="#fff"
+                stroke="#0b1020"
+                strokeWidth="2.5"
+                paintOrder="stroke"
+                style={{ pointerEvents: "none" }}
+              >
+                {label}
+              </text>
             </g>
           );
         }),
