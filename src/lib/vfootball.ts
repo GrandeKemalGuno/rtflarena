@@ -1,12 +1,14 @@
 /** Sanal futbol: her dakika 3 maç. Süre ve olasılık hesapları hem sunucuda hem tarayıcıda kullanılır. */
-export const VF_CYCLE_MS = 60_000;
-/** İlk 30 saniye bahis açık. */
-export const VF_BET_MS = 30_000;
-/** Maçlar 24 saniyede oynanır (90 dakika hızlandırılmış). */
-export const VF_PLAY_MS = 24_000;
+export const VF_CYCLE_MS = 50_000;
+/** İlk 26 saniye bahis açık. */
+export const VF_BET_MS = 26_000;
+/** Maçlar 18 saniyede oynanır (90 dakika hızlandırılmış, eskisinden daha kısa). */
+export const VF_PLAY_MS = 18_000;
 export const VF_MAX_STAKE = 200;
 export const VF_MAX_SELECTIONS = 6;
 export const VF_MARGIN = 0.95; // bahis oranlarının geri ödeme yüzdesi (kasa değil, gerçek olasılık)
+/** Sahadaki takım başına oyuncu sayısı (7'ye 7). */
+export const VF_TEAM_SIZE = 7;
 
 export type VfState = "betting" | "playing" | "finished";
 
@@ -139,8 +141,22 @@ export function marketWins(key: string, hs: number, as: number): boolean {
   }
 }
 
-export type VfEvent = { min: number; side: "h" | "a" };
-export type VfTeam = { id: string; name: string; logo: string | null; rating: number };
+/** Takıma özel 7 oyuncu ismi verilmemişse kullanılan varsayılan kadro. */
+export function defaultPlayers(): string[] {
+  return Array.from({ length: VF_TEAM_SIZE }, (_, i) => `Oyuncu ${i + 1}`);
+}
+
+/** Kayıtlı isimlerle varsayılanları birleştirir, her zaman tam VF_TEAM_SIZE eleman döner. */
+export function fillPlayers(names?: (string | null | undefined)[] | null): string[] {
+  const def = defaultPlayers();
+  return def.map((fallback, i) => {
+    const v = names?.[i];
+    return v && v.trim() ? v.trim() : fallback;
+  });
+}
+
+export type VfEvent = { min: number; side: "h" | "a"; player?: string };
+export type VfTeam = { id: string; name: string; logo: string | null; rating: number; players: string[] };
 export type VfFixture = {
   m: number;
   home: VfTeam;
@@ -159,4 +175,7 @@ export type VfBet = {
   away: string;
   rh: number;
   ra: number;
+  /** Gol atan oyuncunun ismini bulabilmek için takım kimlikleri (eski bahislerde olmayabilir). */
+  homeId?: string;
+  awayId?: string;
 };
