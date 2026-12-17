@@ -294,14 +294,40 @@ export function FootballPitch({
               }}
             >
               <title>{label}</title>
-              <ellipse cy="9.5" rx="9" ry="3" fill="#000" fillOpacity="0.3" />
-              <circle r="11.5" fill={`hsl(${t === 0 ? hh : ah} 80% ${i === 0 ? 28 : 50}%)`} stroke="#0b1020" strokeWidth="2" />
-              <circle r="4" cy="-1.5" fill="#fff" fillOpacity="0.55" />
-              <text y="3.5" textAnchor="middle" fontSize="9" fontWeight="800" fill="#fff" style={{ pointerEvents: "none" }}>
-                {i === 0 ? "K" : i}
-              </text>
+              {(() => {
+                const jersey = `hsl(${t === 0 ? hh : ah} 75% ${i === 0 ? 24 : 42}%)`;
+                const trim = i === 0 ? "#facc15" : "#f8fafc";
+                const skin = "#e3ab76";
+                return (
+                  <>
+                    {/* Gölge */}
+                    <ellipse cy="23" rx="10" ry="3.2" fill="#000" fillOpacity="0.32" />
+                    {/* Bacaklar (koşar pozisyonda, hafif açık) */}
+                    <path d="M-4 9 L-8 21 L-11 21" fill="none" stroke={skin} strokeWidth="4.4" strokeLinecap="round" />
+                    <path d="M4 9 L8 21 L11 21" fill="none" stroke={skin} strokeWidth="4.4" strokeLinecap="round" />
+                    {/* Krampon */}
+                    <ellipse cx="-11" cy="21.5" rx="3.4" ry="1.8" fill="#111" />
+                    <ellipse cx="11" cy="21.5" rx="3.4" ry="1.8" fill="#111" />
+                    {/* Şort */}
+                    <rect x="-7" y="4" width="14" height="7" rx="2.5" fill={trim} stroke="#0b1020" strokeWidth="1" />
+                    {/* Kollar */}
+                    <path d="M-7 -6 L-12 3" fill="none" stroke={skin} strokeWidth="3.6" strokeLinecap="round" />
+                    <path d="M7 -6 L12 3" fill="none" stroke={skin} strokeWidth="3.6" strokeLinecap="round" />
+                    {/* Forma (gövde) */}
+                    <rect x="-8" y="-9" width="16" height="15" rx="5" fill={jersey} stroke="#0b1020" strokeWidth="1.6" />
+                    <rect x="-8" y="-9" width="16" height="3.5" rx="1.5" fill={trim} fillOpacity="0.9" />
+                    {/* Kafa */}
+                    <circle cy="-15" r="6.4" fill={skin} stroke="#0b1020" strokeWidth="1.4" />
+                    <path d="M-6.4 -17 A6.4 6.4 0 0 1 6.4 -17 L6.4 -15.5 L-6.4 -15.5 Z" fill="#2b2117" />
+                    {/* Forma numarası */}
+                    <text y="2.5" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#fff" style={{ pointerEvents: "none" }}>
+                      {i === 0 ? "K" : i}
+                    </text>
+                  </>
+                );
+              })()}
               <text
-                y="25"
+                y="34"
                 textAnchor="middle"
                 fontSize="10"
                 fontWeight="700"
