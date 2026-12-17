@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 
 import { VF_TEAM_SIZE, type VfEvent } from "@/lib/vfootball";
 
-const W = 1200;
-const H = 720;
-const PAD = 52;
-/** Kale çizgisinin saha kenarından ne kadar dışarı taştığı (kale direkleri + ağ burada çizilir). */
-const GOAL_W = 26;
-const GOAL_H = 112;
+// Büyük, tribünlü stadyum sahası. Oyun mantığı oransal (0–1) olduğu için boyut değişse de akış aynı kalır.
+const W = 1000;
+const H = 640;
+const PADX = 66;
+const PADY = 82;
 
 function seeded(seed: number) {
   let s = seed | 0;
@@ -19,13 +18,11 @@ function seeded(seed: number) {
   };
 }
 
-function hashStr(id: string): number {
+const hue = (id: string) => {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
-
-const hue = (id: string) => hashStr(id) % 360;
+  return (h >>> 0) % 360;
+};
 
 // 7'ye 7 için 1-3-2-1 dizilişi (kaleci + 3 defans + 2 orta saha + 1 forvet). 0 = kendi kalesi, 1 = rakip kalesi. y: 0–1 enine.
 const FORMATION = [
@@ -35,24 +32,100 @@ const FORMATION = [
   [0.64, 0.5],
 ] as const;
 
-const SKIN_TONES = ["#e3ab76", "#f0c99a", "#caa06b", "#8d5a3b", "#6b3f23"];
-const HAIR_COLORS = ["#2b2117", "#5b3a1e", "#1c1c1c", "#8b4a2b", "#d9b45c", "#4a3728"];
-type HairStyle = "cap" | "spiky" | "curly" | "bald";
-const HAIR_STYLES: HairStyle[] = ["cap", "spiky", "curly", "bald"];
 
-/** Her oyuncuya takımına ve sırasına göre sabit ama farklı bir görünüm (ten, saç, saç tipi) verir. */
-function playerLook(key: string) {
-  const h = hashStr(key);
-  return {
-    skin: SKIN_TONES[h % SKIN_TONES.length] as string,
-    hair: HAIR_COLORS[(h >> 3) % HAIR_COLORS.length] as string,
-    hairStyle: HAIR_STYLES[(h >> 7) % HAIR_STYLES.length] as HairStyle,
+/* ---------- Piksel karakterler ---------- */
+const PX = 3; // bir piksel = 3 SVG birimi
+const SKINS = ["#f3c7a0", "#e0a878", "#b9855a", "#8d5a3a"];
+const HAIRS = ["#1f1308", "#5b3418", "#d8a84a", "#8b2d12", "#111827"];
+
+/** 10 genişliğinde, 15 yüksekliğinde sprite. H saç, S ten, J forma, j forma çizgisi, P şort, L bacak, B krampon, G eldiven. */
+const BODY = [
+  "...HHHH...",
+  "..HHHHHH..",
+  "..HSSSSS..",
+  "..SSSSSSS.",
+  "...SSSSS..",
+  "....SSS...",
+  "..JJJJJJ..",
+  ".GJJJJJJG.",
+  ".GJjjjjJG.",
+  "..JJJJJJ..",
+  "..PPPPPP..",
+  "..PP..PP..",
+];
+const LEGS_A = ["..LL..LL..", "..LL..LL..", ".BBB..BB..", ];
+const LEGS_B = ["..LL..LL..", "..LL..LL..", "..BB..BBB.", ];
+
+
+/** HSL → #rrggbb (her tarayıcıda aynı görünsün diye). */
+function hsl(h: number, sat: number, light: number): string {
+  const s = sat / 100;
+  const l = light / 100;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(255 * c)
+      .toString(16)
+      .padStart(2, "0");
   };
+  return `#${f(0)}${f(8)}${f(4)}`;
 }
+
+type Colors = { jersey: string; jersey2: string; shorts: string; skin: string; hair: string; glove: string };
+
+function spriteRects(rows: string[], c: Colors): { x: number; y: number; w: number; fill: string }[] {
+  const map: Record<string, string> = {
+    H: c.hair,
+    S: c.skin,
+    J: c.jersey,
+    j: c.jersey2,
+    P: c.shorts,
+    L: c.skin,
+    B: "#0b0b0b",
+    G: c.glove,
+  };
+  const out: { x: number; y: number; w: number; fill: string }[] = [];
+  rows.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const ch = row[x] as string;
+      if (ch === ".") {
+        x++;
+        continue;
+      }
+      let w = 1;
+      while (x + w < row.length && row[x + w] === ch) w++;
+      out.push({ x, y, w, fill: map[ch] ?? "#fff" });
+      x += w;
+    }
+  });
+  return out;
+}
+
+function Sprite({ rows, colors }: { rows: string[]; colors: Colors }) {
+  return (
+    <g shapeRendering="crispEdges">
+      {spriteRects([...BODY, ...rows], colors).map((r, i) => (
+        <rect key={i} x={r.x * PX - 5 * PX} y={r.y * PX - 15 * PX} width={r.w * PX} height={PX} fill={r.fill} />
+      ))}
+    </g>
+  );
+}
+
+const PIXEL_BALL = [
+  "..WWW..",
+  ".WWKWW.",
+  "WWKKKWW",
+  "WKKWKKW",
+  "WWKKKWW",
+  ".WWKWW.",
+  "..WWW..",
+];
 
 type Pt = { x: number; y: number };
 type PhaseKind = "goal" | "miss" | "build";
-type Phase = { from: number; to: number; side: "h" | "a"; kind: PhaseKind; pts: Pt[]; shotAt?: number };
+type Phase = { from: number; to: number; side: "h" | "a"; kind: PhaseKind; pts: Pt[]; shotAt?: number | undefined };
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** Dizili noktalar üzerinde yumuşak geçişli (pas pas ilerleyen) bir konum bulur. */
@@ -106,120 +179,6 @@ function buildPhases(seed: number, strongH: number, events: VfEvent[]): Phase[] 
   return phases;
 }
 
-/** Kaleci dışındaki oyuncular: şut çeker gibi sabit bir vuruş pozu (pixel-art ilhamlı, bloklu çizim). */
-function OutfieldSprite({ jersey, trim, skin, hair, hairStyle, number }: {
-  jersey: string;
-  trim: string;
-  skin: string;
-  hair: string;
-  hairStyle: HairStyle;
-  number: number;
-}) {
-  return (
-    <>
-      {/* Gölge */}
-      <ellipse cy="31" rx="13" ry="3.8" fill="#000" fillOpacity="0.33" />
-      {/* Arka (destek) bacak */}
-      <rect x="-8" y="6" width="7.5" height="11" fill={skin} stroke="#0b1020" strokeWidth="1.5" />
-      <rect x="-8" y="17" width="7.5" height="7" fill="#f8fafc" stroke="#0b1020" strokeWidth="1.5" />
-      <rect x="-9.5" y="24" width="10.5" height="5.5" fill="#15181f" stroke="#0b1020" strokeWidth="1" />
-      {/* Ön (vuran) bacak: kalçadan öne doğru döndürülmüş, şut vuruşu pozu */}
-      <g transform="rotate(-42 3 7)">
-        <rect x="0" y="7" width="7.5" height="11" fill={skin} stroke="#0b1020" strokeWidth="1.5" />
-        <rect x="0" y="18" width="7.5" height="7" fill="#f8fafc" stroke="#0b1020" strokeWidth="1.5" />
-        <rect x="-1.5" y="25" width="10.5" height="5.5" fill="#15181f" stroke="#0b1020" strokeWidth="1" />
-      </g>
-      {/* Vuruş hareket çizgileri */}
-      <g stroke="#ffffff90" strokeWidth="1.4" strokeLinecap="round">
-        <line x1="13" y1="30" x2="20" y2="27" />
-        <line x1="12" y1="34" x2="19" y2="33" />
-      </g>
-      {/* Şort */}
-      <rect x="-8.5" y="2" width="17" height="6.5" fill={trim} stroke="#0b1020" strokeWidth="1.6" />
-      {/* Denge için arka kol */}
-      <g transform="rotate(25 -9 -6)">
-        <rect x="-11.5" y="-9.5" width="4.4" height="10" fill={skin} stroke="#0b1020" strokeWidth="1.3" />
-      </g>
-      {/* Öne savrulan kol */}
-      <g transform="rotate(-55 8 -6)">
-        <rect x="7" y="-9.5" width="4.4" height="10" fill={skin} stroke="#0b1020" strokeWidth="1.3" />
-      </g>
-      {/* Forma (gövde) */}
-      <rect x="-9" y="-12" width="18" height="15.5" fill={jersey} stroke="#0b1020" strokeWidth="1.8" />
-      <rect x="-9" y="-12" width="18" height="3.4" fill={trim} />
-      <text y="2" textAnchor="middle" fontSize="8" fontWeight="800" fill="#fff" style={{ pointerEvents: "none" }}>
-        {number}
-      </text>
-      {/* Kafa (bloklu) */}
-      <rect x="-6.5" y="-25" width="13" height="13" fill={skin} stroke="#0b1020" strokeWidth="1.5" />
-      <rect x="-1.5" y="-21" width="1.8" height="1.8" fill="#1c1c1c" />
-      <rect x="1.5" y="-21" width="1.8" height="1.8" fill="#1c1c1c" />
-      {/* Saç tipi */}
-      {hairStyle === "bald" ? null : (
-        <rect x="-7" y="-27.5" width="14" height={hairStyle === "cap" ? 5.5 : 6.5} fill={hair} stroke="#0b1020" strokeWidth="1.2" />
-      )}
-      {hairStyle === "spiky" && (
-        <g fill={hair} stroke="#0b1020" strokeWidth="1">
-          <path d="M-6 -27 L-8 -31 L-4 -27 Z" />
-          <path d="M-1.5 -27.5 L-2 -32 L1.5 -27.5 Z" />
-          <path d="M4 -27 L7 -31 L5.5 -27 Z" />
-        </g>
-      )}
-      {hairStyle === "curly" && (
-        <g fill={hair}>
-          <circle cx="-6" cy="-27.5" r="3" />
-          <circle cx="0" cy="-29" r="3.4" />
-          <circle cx="6" cy="-27.5" r="3" />
-        </g>
-      )}
-    </>
-  );
-}
-
-/** Kaleci: kolları iki yana açılmış, çömelmiş "kurtarış" pozu — forması takımdan bağımsız parlak renkte. */
-function KeeperSprite({ skin, hair, hairStyle }: { skin: string; hair: string; hairStyle: HairStyle }) {
-  const kit = "#16a34a";
-  const trim = "#0b1020";
-  return (
-    <>
-      <ellipse cy="29" rx="15" ry="3.8" fill="#000" fillOpacity="0.33" />
-      {/* Geniş, çömelmiş bacaklar */}
-      <g transform="rotate(16 -2 5)">
-        <rect x="-11" y="6" width="7.5" height="10" fill={skin} stroke={trim} strokeWidth="1.5" />
-        <rect x="-11" y="16" width="7.5" height="6.5" fill="#fff" stroke={trim} strokeWidth="1.5" />
-        <rect x="-12.5" y="22.5" width="10.5" height="5.5" fill="#15181f" stroke={trim} strokeWidth="1" />
-      </g>
-      <g transform="rotate(-16 2 5)">
-        <rect x="3.5" y="6" width="7.5" height="10" fill={skin} stroke={trim} strokeWidth="1.5" />
-        <rect x="3.5" y="16" width="7.5" height="6.5" fill="#fff" stroke={trim} strokeWidth="1.5" />
-        <rect x="2" y="22.5" width="10.5" height="5.5" fill="#15181f" stroke={trim} strokeWidth="1" />
-      </g>
-      {/* Şort */}
-      <rect x="-9" y="1" width="18" height="6.5" fill="#111827" stroke={trim} strokeWidth="1.6" />
-      {/* Kollar iki yana açık (kurtarış pozu), eldivenler */}
-      <g transform="rotate(-92 -9 -5)">
-        <rect x="-11.5" y="-9.5" width="4.6" height="12" fill={kit} stroke={trim} strokeWidth="1.4" />
-      </g>
-      <circle cx="-9" cy="-19" r="3.6" fill="#facc15" stroke={trim} strokeWidth="1.3" />
-      <g transform="rotate(92 9 -5)">
-        <rect x="7" y="-9.5" width="4.6" height="12" fill={kit} stroke={trim} strokeWidth="1.4" />
-      </g>
-      <circle cx="9" cy="-19" r="3.6" fill="#facc15" stroke={trim} strokeWidth="1.3" />
-      {/* Forma */}
-      <rect x="-9.5" y="-12" width="19" height="15.5" fill={kit} stroke={trim} strokeWidth="1.8" />
-      <rect x="-9.5" y="-12" width="19" height="3.4" fill="#facc15" />
-      <text y="2" textAnchor="middle" fontSize="8" fontWeight="800" fill="#fff" style={{ pointerEvents: "none" }}>
-        K
-      </text>
-      {/* Kafa */}
-      <rect x="-6.5" y="-25" width="13" height="13" fill={skin} stroke={trim} strokeWidth="1.5" />
-      <rect x="-1.5" y="-21" width="1.8" height="1.8" fill="#1c1c1c" />
-      <rect x="1.5" y="-21" width="1.8" height="1.8" fill="#1c1c1c" />
-      {hairStyle !== "bald" && <rect x="-7" y="-27.5" width="14" height="5.5" fill={hair} stroke={trim} strokeWidth="1.2" />}
-    </>
-  );
-}
-
 export function FootballPitch({
   seed,
   events,
@@ -259,10 +218,19 @@ export function FootballPitch({
 
   useEffect(() => {
     let raf = 0;
-    const fx = (v: number) => PAD + v * (W - 2 * PAD);
-    const fy = (v: number) => PAD + v * (H - 2 * PAD);
+    const fx = (v: number) => PADX + v * (W - 2 * PADX);
+    const fy = (v: number) => PADY + v * (H - 2 * PADY);
     const frame = (now: number) => {
       const min = minute();
+      // Koşu animasyonu: iki kare arasında geçiş (yaklaşık saniyede 6 adım).
+      const stepB = Math.floor(now / 170) % 2 === 1;
+      playerRefs.current.forEach((el) => {
+        if (!el) return;
+        const a = el.querySelector<SVGGElement>(".frame-a");
+        const b = el.querySelector<SVGGElement>(".frame-b");
+        if (a) a.style.display = stepB ? "none" : "";
+        if (b) b.style.display = stepB ? "" : "none";
+      });
       const cur = phases.find((p) => min >= p.from && min < p.to) ?? phases[phases.length - 1];
       let missNow = false;
       if (cur) {
@@ -294,36 +262,18 @@ export function FootballPitch({
         }
 
         ballRef.current?.setAttribute("transform", `translate(${fx(bx).toFixed(1)} ${fy(by).toFixed(1)})`);
-        // Hücum eden takımın oyuncuları topa doğru ileri koşar, savunan takım kendi yarı sahasında toparlanır.
-        const shooting = goalNow !== undefined || missNow;
-        const lastIdx = FORMATION.length - 1;
+        // Takımlar topa doğru kayar.
+        const shift = (bx - 0.5) * 0.36;
         for (let t = 0; t < 2; t++) {
           const dir = t === 0 ? 1 : -1;
-          const isAttack = (t === 0 && cur.side === "h") || (t === 1 && cur.side === "a");
           FORMATION.forEach(([px, py], i) => {
             const el = playerRefs.current[t * VF_TEAM_SIZE + i];
             if (!el) return;
             const baseX = t === 0 ? px * 0.82 + 0.02 : 1 - (px * 0.82 + 0.02);
-            let x: number;
-            if (isAttack) {
-              // Kaleci az, ön oyuncular topa doğru çok daha fazla ilerler (gerçek bir hücum gibi).
-              const pull = i === 0 ? 0.04 : 0.22 + (i / lastIdx) * 0.62;
-              x = baseX + (bx - baseX) * pull;
-              if (shooting && i === lastIdx) x = baseX + (bx - baseX) * 0.92; // şutu çeken forvet topa yapışır
-            } else {
-              // Savunan takım kendi yarısına çekilir, sadece hafifçe baskı yapar.
-              const press = i === 0 ? 0.02 : 0.1;
-              x = baseX + (bx - baseX) * press;
-            }
-            x = Math.min(0.97, Math.max(0.03, x));
-            const isDivingKeeper = !isAttack && i === 0 && shooting;
-            const toBallY = (by - py) * (isDivingKeeper ? 0.85 : isAttack ? 0.22 : 0.1) * (i === 0 && !isDivingKeeper ? 0.25 : 1);
-            const wob = Math.sin(now / 420 + i * 1.7 + t) * 0.01 * dir;
-            const rot = isDivingKeeper ? (by > 0.5 ? 16 : -16) : 0;
-            el.setAttribute(
-              "transform",
-              `translate(${fx(x + wob).toFixed(1)} ${fy(py + toBallY).toFixed(1)}) rotate(${rot})`,
-            );
+            const x = Math.min(0.97, Math.max(0.03, baseX + shift * (i === 0 ? 0.2 : 1)));
+            const toBallY = (by - py) * 0.12 * (i === 0 ? 0.3 : 1);
+            const wob = Math.sin(now / 420 + i * 1.7 + t) * 0.012 * dir;
+            el.setAttribute("transform", `translate(${fx(x + wob).toFixed(1)} ${fy(py + toBallY).toFixed(1)})`);
           });
         }
         const goal = events.find((e) => min >= e.min && min <= e.min + 2.2);
@@ -346,96 +296,147 @@ export function FootballPitch({
     return () => cancelAnimationFrame(raf);
   }, [phases, events, minute, hs, as]);
 
-  const lines = "#ffffffcc";
+  const lines = "#ffffffd9";
+  const uid = useId().replace(/:/g, "");
+  const crowd = useMemo(() => {
+    const rand = seeded(777);
+    const shirts = ["#ef4444", "#f8fafc", "#facc15", "#38bdf8", "#a855f7", "#fb923c", "#f472b6", "#4ade80"];
+    const mk = (y0: number, rows: number) => {
+      const out: { x: number; y: number; c: string; g: number }[] = [];
+      for (let row = 0; row < rows; row++) {
+        for (let x = 10; x < W - 6; x += 10) {
+          out.push({ x: x + (row % 2) * 5, y: y0 + row * 9, c: shirts[Math.floor(rand() * shirts.length)] ?? "#fff", g: Math.floor(rand() * 3) });
+        }
+      }
+      return out;
+    };
+    return { top: mk(6, 3), bottom: mk(H - 34, 3) };
+  }, []);
+
+  /** Oyuncunun renkleri: takım rengi + sırasına göre saç/ten çeşitliliği. */
+  const colorsFor = (t: number, i: number): Colors => {
+    const h = t === 0 ? hh : ah;
+    const gk = i === 0;
+    return {
+      jersey: gk ? (t === 0 ? "#facc15" : "#a3e635") : hsl(h, 78, 50),
+      jersey2: gk ? (t === 0 ? "#ca8a04" : "#65a30d") : hsl(h, 78, 34),
+      shorts: gk ? "#111827" : hsl(h, 25, t === 0 ? 92 : 16),
+      skin: SKINS[(i * 3 + t * 2) % SKINS.length] as string,
+      hair: HAIRS[(i * 2 + t) % HAIRS.length] as string,
+      glove: gk ? "#f8fafc" : hsl(h, 78, 50),
+    };
+  };
+
+  const goalW = 120; // kale genişliği
+  const goalD = 30; // kale derinliği (ağ)
+  const gy = H / 2 - goalW / 2;
+  const ball = PIXEL_BALL.flatMap((row, y) =>
+    [...row].map((ch, x) => (ch === "." ? null : { x, y, k: ch === "K" })).filter(Boolean),
+  ) as { x: number; y: number; k: boolean }[];
+
+  /** Gerçekçi kale: iki direk, üst direk gölgesi, ağ örgüsü ve yan/arka ağ. */
+  const Goal = ({ side }: { side: "l" | "r" }) => {
+    const x0 = side === "l" ? PADX - goalD : W - PADX;
+    const back = side === "l" ? x0 : x0 + goalD;
+    const front = side === "l" ? PADX : W - PADX;
+    return (
+      <g>
+        <rect x={x0} y={gy} width={goalD} height={goalW} fill={`url(#net-${uid})`} />
+        <rect x={x0} y={gy} width={goalD} height={goalW} fill="#000" fillOpacity="0.18" />
+        {/* arka ve yan ağ */}
+        <path d={`M${front} ${gy} L${back} ${gy + 6} L${back} ${gy + goalW - 6} L${front} ${gy + goalW}`} fill="none" stroke="#e2e8f0" strokeOpacity="0.85" strokeWidth="2" />
+        <line x1={back} y1={gy + 6} x2={back} y2={gy + goalW - 6} stroke="#e2e8f0" strokeWidth="3" />
+        {/* direkler */}
+        {[gy, gy + goalW].map((yy) => (
+          <g key={yy}>
+            <circle cx={front} cy={yy} r="6" fill="#0b1020" fillOpacity="0.45" transform="translate(2 3)" />
+            <circle cx={front} cy={yy} r="5.5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.2" />
+            <circle cx={front} cy={yy} r="2.2" fill="#ef4444" />
+          </g>
+        ))}
+        {/* üst direk */}
+        <line x1={front} y1={gy} x2={front} y2={gy + goalW} stroke="#f8fafc" strokeWidth="3" strokeOpacity="0.9" />
+      </g>
+    );
+  };
+
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-xl" role="img" aria-label="Futbol sahası">
       <defs>
-        <pattern id="stripes" width="100" height={H} patternUnits="userSpaceOnUse">
+        <pattern id={`stripes-${uid}`} width="100" height={H} patternUnits="userSpaceOnUse">
           <rect width="50" height={H} fill="#15803d" />
           <rect x="50" width="50" height={H} fill="#16a34a" />
         </pattern>
-        <radialGradient id="pitchFlood" cx="50%" cy="50%" r="60%">
-          <stop offset="60%" stopColor="#000" stopOpacity="0" />
-          <stop offset="100%" stopColor="#000" stopOpacity="0.45" />
-        </radialGradient>
-        <pattern id="net" width="10" height="10" patternUnits="userSpaceOnUse">
-          <path d="M0 0 L10 10 M10 0 L0 10" stroke="#ffffff70" strokeWidth="1.1" />
+        <pattern id={`net-${uid}`} width="7" height="7" patternUnits="userSpaceOnUse">
+          <path d="M0 0H7M0 0V7" stroke="#fff" strokeOpacity="0.55" strokeWidth="0.9" />
         </pattern>
+        <radialGradient id={`flood-${uid}`} cx="50%" cy="50%" r="62%">
+          <stop offset="60%" stopColor="#000" stopOpacity="0" />
+          <stop offset="100%" stopColor="#000" stopOpacity="0.5" />
+        </radialGradient>
+        <style>{`
+          @keyframes cheer-a-${uid}{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+          @keyframes cheer-b-${uid}{0%,100%{transform:translateY(-2px)}50%{transform:translateY(0)}}
+          .c0-${uid}{animation:cheer-a-${uid} .7s ease-in-out infinite}
+          .c1-${uid}{animation:cheer-b-${uid} .55s ease-in-out infinite}
+          .c2-${uid}{animation:cheer-a-${uid} .9s ease-in-out infinite}
+          @media (prefers-reduced-motion: reduce){.c0-${uid},.c1-${uid},.c2-${uid}{animation:none}}
+        `}</style>
       </defs>
+
+      {/* Tribünler */}
       <rect width={W} height={H} fill="#0b1020" />
-      <rect x={PAD - 18} y={PAD - 18} width={W - 2 * PAD + 36} height={H - 2 * PAD + 36} fill="url(#stripes)" rx="8" />
-      <g fill="none" stroke={lines} strokeWidth="3">
-        <rect x={PAD} y={PAD} width={W - 2 * PAD} height={H - 2 * PAD} />
-        <line x1={W / 2} y1={PAD} x2={W / 2} y2={H - PAD} />
-        <circle cx={W / 2} cy={H / 2} r="80" />
-        <circle cx={W / 2} cy={H / 2} r="2.6" fill={lines} />
-        {/* Ceza sahaları */}
-        <rect x={PAD} y={H / 2 - 152} width="168" height="304" />
-        <rect x={PAD} y={H / 2 - 72} width="64" height="144" />
-        <rect x={W - PAD - 168} y={H / 2 - 152} width="168" height="304" />
-        <rect x={W - PAD - 64} y={H / 2 - 72} width="64" height="144" />
-        {/* Penaltı noktaları ve yayları */}
-        <circle cx={PAD + 120} cy={H / 2} r="2.6" fill={lines} />
-        <circle cx={W - PAD - 120} cy={H / 2} r="2.6" fill={lines} />
-        <path d={`M${PAD + 168} ${H / 2 - 64} A80 80 0 0 1 ${PAD + 168} ${H / 2 + 64}`} />
-        <path d={`M${W - PAD - 168} ${H / 2 - 64} A80 80 0 0 0 ${W - PAD - 168} ${H / 2 + 64}`} />
-        {/* Köşe yayları */}
-        <path d={`M${PAD} ${PAD + 18} A18 18 0 0 0 ${PAD + 18} ${PAD}`} />
-        <path d={`M${PAD} ${H - PAD - 18} A18 18 0 0 1 ${PAD + 18} ${H - PAD}`} />
-        <path d={`M${W - PAD} ${PAD + 18} A18 18 0 0 1 ${W - PAD - 18} ${PAD}`} />
-        <path d={`M${W - PAD} ${H - PAD - 18} A18 18 0 0 0 ${W - PAD - 18} ${H - PAD}`} />
-      </g>
+      <rect y="0" width={W} height="46" fill="#1e293b" />
+      <rect y={H - 46} width={W} height="46" fill="#1e293b" />
+      {(["top", "bottom"] as const).flatMap((side) =>
+        crowd[side].map((c, i) => <circle key={`${side}${i}`} cx={c.x} cy={c.y + 3} r="3.6" fill={c.c} className={`c${c.g}-${uid}`} />),
+      )}
 
-      {/* Kaleler: direk + üst direk çerçevesi, içinde gerçekçi file deseni, derinlikli yan ağlar */}
-      <g>
-        <path
-          d={`M${PAD} ${H / 2 - GOAL_H / 2} L${PAD - GOAL_W} ${H / 2 - GOAL_H / 2 - 6} L${PAD - GOAL_W} ${H / 2 + GOAL_H / 2 + 6} L${PAD} ${H / 2 + GOAL_H / 2} Z`}
-          fill="url(#net)"
-          fillOpacity="0.85"
-        />
-        <rect x={PAD - GOAL_W} y={H / 2 - GOAL_H / 2} width={GOAL_W} height={GOAL_H} fill="url(#net)" fillOpacity="0.9" />
-        <rect
-          x={PAD - GOAL_W}
-          y={H / 2 - GOAL_H / 2}
-          width={GOAL_W}
-          height={GOAL_H}
-          fill="none"
-          stroke="#f8fafc"
-          strokeWidth="4.5"
-          strokeLinejoin="round"
-        />
-        <line x1={PAD} y1={H / 2 - GOAL_H / 2} x2={PAD} y2={H / 2 + GOAL_H / 2} stroke="#f8fafc" strokeWidth="4.5" />
-      </g>
-      <g>
-        <path
-          d={`M${W - PAD} ${H / 2 - GOAL_H / 2} L${W - PAD + GOAL_W} ${H / 2 - GOAL_H / 2 - 6} L${W - PAD + GOAL_W} ${H / 2 + GOAL_H / 2 + 6} L${W - PAD} ${H / 2 + GOAL_H / 2} Z`}
-          fill="url(#net)"
-          fillOpacity="0.85"
-        />
-        <rect x={W - PAD} y={H / 2 - GOAL_H / 2} width={GOAL_W} height={GOAL_H} fill="url(#net)" fillOpacity="0.9" />
-        <rect
-          x={W - PAD}
-          y={H / 2 - GOAL_H / 2}
-          width={GOAL_W}
-          height={GOAL_H}
-          fill="none"
-          stroke="#f8fafc"
-          strokeWidth="4.5"
-          strokeLinejoin="round"
-        />
-        <line x1={W - PAD} y1={H / 2 - GOAL_H / 2} x2={W - PAD} y2={H / 2 + GOAL_H / 2} stroke="#f8fafc" strokeWidth="4.5" />
-      </g>
-      <rect width={W} height={H} fill="url(#pitchFlood)" pointerEvents="none" />
+      {/* Çim */}
+      <rect x="0" y="46" width={W} height={H - 92} fill={`url(#stripes-${uid})`} />
 
-      {/* Oyuncular */}
+      {/* Reklam panoları */}
+      {[PADY - 26, H - PADY + 14].flatMap((yy, row) =>
+        Array.from({ length: 9 }, (_, k) => (
+          <g key={`${row}-${k}`}>
+            <rect x={PADX + k * 98 + 4} y={yy} width="92" height="12" fill={k % 2 === 0 ? "#b91c1c" : "#0e7490"} />
+            <text x={PADX + k * 98 + 50} y={yy + 9.4} textAnchor="middle" fontSize="8.5" fontWeight="800" fill="#fff" letterSpacing="1">
+              RTFL ARENA
+            </text>
+          </g>
+        )),
+      )}
+
+      {/* Saha çizgileri */}
+      <g fill="none" stroke={lines} strokeWidth="2.6">
+        <rect x={PADX} y={PADY} width={W - 2 * PADX} height={H - 2 * PADY} />
+        <line x1={W / 2} y1={PADY} x2={W / 2} y2={H - PADY} />
+        <circle cx={W / 2} cy={H / 2} r="68" />
+        <rect x={PADX} y={H / 2 - 130} width="150" height="260" />
+        <rect x={PADX} y={H / 2 - 62} width="54" height="124" />
+        <rect x={W - PADX - 150} y={H / 2 - 130} width="150" height="260" />
+        <rect x={W - PADX - 54} y={H / 2 - 62} width="54" height="124" />
+        <path d={`M${PADX + 150} ${H / 2 - 50} A68 68 0 0 1 ${PADX + 150} ${H / 2 + 50}`} />
+        <path d={`M${W - PADX - 150} ${H / 2 - 50} A68 68 0 0 0 ${W - PADX - 150} ${H / 2 + 50}`} />
+        <path d={`M${PADX} ${PADY + 14} A14 14 0 0 0 ${PADX + 14} ${PADY}`} />
+        <path d={`M${W - PADX} ${PADY + 14} A14 14 0 0 1 ${W - PADX - 14} ${PADY}`} />
+        <path d={`M${PADX} ${H - PADY - 14} A14 14 0 0 1 ${PADX + 14} ${H - PADY}`} />
+        <path d={`M${W - PADX} ${H - PADY - 14} A14 14 0 0 0 ${W - PADX - 14} ${H - PADY}`} />
+      </g>
+      <circle cx={W / 2} cy={H / 2} r="3.4" fill={lines} />
+      <circle cx={PADX + 104} cy={H / 2} r="3" fill={lines} />
+      <circle cx={W - PADX - 104} cy={H / 2} r="3" fill={lines} />
+
+      <Goal side="l" />
+      <Goal side="r" />
+      <rect width={W} height={H} fill={`url(#flood-${uid})`} pointerEvents="none" />
+
+      {/* Piksel oyuncular */}
       {[0, 1].flatMap((t) =>
         FORMATION.map((_, i) => {
           const roster = t === 0 ? homePlayers : awayPlayers;
           const label = roster?.[i] ?? `Oyuncu ${i + 1}`;
-          const teamId = t === 0 ? homeId : awayId;
-          const look = playerLook(`${teamId}:${i}`);
-          const jersey = `hsl(${t === 0 ? hh : ah} 75% 38%)`;
-          const trim = t === 0 ? "#f8fafc" : "#111827";
+          const colors = colorsFor(t, i);
           return (
             <g
               key={`${t}-${i}`}
@@ -444,62 +445,63 @@ export function FootballPitch({
               }}
             >
               <title>{label}</title>
-              {i === 0 ? (
-                <KeeperSprite skin={look.skin} hair={look.hair} hairStyle={look.hairStyle} />
-              ) : (
-                <OutfieldSprite
-                  jersey={jersey}
-                  trim={trim}
-                  skin={look.skin}
-                  hair={look.hair}
-                  hairStyle={look.hairStyle}
-                  number={i}
-                />
-              )}
-              <text
-                y="45"
-                textAnchor="middle"
-                fontSize="10.5"
-                fontWeight="700"
-                fill="#fff"
-                stroke="#0b1020"
-                strokeWidth="3"
-                paintOrder="stroke"
-                style={{ pointerEvents: "none" }}
-              >
-                {label}
-              </text>
+              <ellipse cy="2" rx="15" ry="5" fill="#000" fillOpacity="0.3" />
+              <g className="frame-a">
+                <Sprite rows={LEGS_A} colors={colors} />
+              </g>
+              <g className="frame-b" style={{ display: "none" }}>
+                <Sprite rows={LEGS_B} colors={colors} />
+              </g>
+              {[true, false].map((outline) => (
+                <text
+                  key={outline ? "o" : "f"}
+                  y="20"
+                  textAnchor="middle"
+                  fontSize="10.5"
+                  fontWeight="800"
+                  fill={outline ? "none" : "#fff"}
+                  stroke={outline ? "#0b1020" : "none"}
+                  strokeWidth={outline ? 3.2 : undefined}
+                  strokeLinejoin="round"
+                  style={{ pointerEvents: "none" }}
+                >
+                  {label}
+                </text>
+              ))}
             </g>
           );
         }),
       )}
 
-      {/* Top */}
+      {/* Piksel top */}
       <g ref={ballRef}>
-        <ellipse cy="9" rx="7.5" ry="2.6" fill="#000" fillOpacity="0.35" />
-        <circle r="7.6" fill="#fff" stroke="#111" strokeWidth="1.4" />
-        <circle r="2.6" fill="#111" />
+        <ellipse cy="9" rx="9" ry="3" fill="#000" fillOpacity="0.35" />
+        <g shapeRendering="crispEdges">
+          {ball.map((b, i) => (
+            <rect key={i} x={b.x * 2.6 - 9.1} y={b.y * 2.6 - 9.1} width="2.6" height="2.6" fill={b.k ? "#111" : "#fff"} />
+          ))}
+        </g>
       </g>
 
       {/* Skor tabelası */}
       <g>
-        <rect x={W / 2 - 74} y="6" width="148" height="34" rx="9" fill="#0f172a" fillOpacity="0.92" stroke="#fbbf24" strokeWidth="1.6" />
-        <text ref={scoreRef} x={W / 2 - 10} y="29" textAnchor="middle" fontSize="20" fontWeight="800" fill="#fff">
+        <rect x={W / 2 - 90} y="6" width="180" height="34" rx="9" fill="#0f172a" fillOpacity="0.95" stroke="#fbbf24" strokeWidth="1.8" />
+        <text ref={scoreRef} x={W / 2 - 14} y="30" textAnchor="middle" fontSize="22" fontWeight="800" fill="#fff">
           0 - 0
         </text>
-        <text ref={clockRef} x={W / 2 + 48} y="29" textAnchor="middle" fontSize="15" fontWeight="700" fill="#fbbf24">
+        <text ref={clockRef} x={W / 2 + 58} y="30" textAnchor="middle" fontSize="16" fontWeight="700" fill="#fbbf24">
           0'
         </text>
       </g>
       <g ref={bannerRef} style={{ opacity: 0, transition: "opacity .2s" }}>
-        <rect x={W / 2 - 200} y={H / 2 - 32} width="400" height="64" rx="16" fill="#000" fillOpacity="0.72" stroke="#fde047" strokeWidth="2.4" />
-        <text ref={bannerText} x={W / 2} y={H / 2 + 10} textAnchor="middle" fontSize="27" fontWeight="900" fill="#fde047">
+        <rect x={W / 2 - 230} y={H / 2 - 36} width="460" height="72" rx="16" fill="#000" fillOpacity="0.74" stroke="#fde047" strokeWidth="2.4" />
+        <text ref={bannerText} x={W / 2} y={H / 2 + 11} textAnchor="middle" fontSize="30" fontWeight="900" fill="#fde047">
           GOOOL!
         </text>
       </g>
       <g ref={missRef} style={{ opacity: 0, transition: "opacity .2s" }}>
-        <rect x={W / 2 - 175} y={H / 2 - 27} width="350" height="54" rx="13" fill="#000" fillOpacity="0.68" stroke="#f87171" strokeWidth="2.2" />
-        <text ref={missText} x={W / 2} y={H / 2 + 9} textAnchor="middle" fontSize="21" fontWeight="800" fill="#f87171">
+        <rect x={W / 2 - 200} y={H / 2 - 30} width="400" height="60" rx="14" fill="#000" fillOpacity="0.7" stroke="#f87171" strokeWidth="2.2" />
+        <text ref={missText} x={W / 2} y={H / 2 + 9} textAnchor="middle" fontSize="23" fontWeight="800" fill="#f87171">
           ŞUT KAÇTI!
         </text>
       </g>
