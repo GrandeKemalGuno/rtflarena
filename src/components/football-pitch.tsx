@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { VF_TEAM_SIZE, type VfEvent } from "@/lib/vfootball";
 
-const W = 800;
-const H = 460;
-const PAD = 36;
+const W = 1040;
+const H = 620;
+const PAD = 44;
+/** Kale çizgisinin saha kenarından ne kadar dışarı taştığı (kale direkleri + ağ burada çizilir). */
+const GOAL_W = 20;
+const GOAL_H = 92;
 
 function seeded(seed: number) {
   let s = seed | 0;
@@ -160,17 +163,30 @@ export function FootballPitch({
         }
 
         ballRef.current?.setAttribute("transform", `translate(${fx(bx).toFixed(1)} ${fy(by).toFixed(1)})`);
-        // Takımlar topa doğru kayar.
-        const shift = (bx - 0.5) * 0.36;
+        // Hücum eden takımın oyuncuları topa doğru ileri koşar, savunan takım kendi yarı sahasında toparlanır.
+        const shooting = goalNow !== undefined || missNow;
+        const lastIdx = FORMATION.length - 1;
         for (let t = 0; t < 2; t++) {
           const dir = t === 0 ? 1 : -1;
+          const isAttack = (t === 0 && cur.side === "h") || (t === 1 && cur.side === "a");
           FORMATION.forEach(([px, py], i) => {
             const el = playerRefs.current[t * VF_TEAM_SIZE + i];
             if (!el) return;
             const baseX = t === 0 ? px * 0.82 + 0.02 : 1 - (px * 0.82 + 0.02);
-            const x = Math.min(0.97, Math.max(0.03, baseX + shift * (i === 0 ? 0.2 : 1)));
-            const toBallY = (by - py) * 0.12 * (i === 0 ? 0.3 : 1);
-            const wob = Math.sin(now / 420 + i * 1.7 + t) * 0.012 * dir;
+            let x: number;
+            if (isAttack) {
+              // Kaleci az, ön oyuncular topa doğru çok daha fazla ilerler (gerçek bir hücum gibi).
+              const pull = i === 0 ? 0.04 : 0.22 + (i / lastIdx) * 0.62;
+              x = baseX + (bx - baseX) * pull;
+              if (shooting && i === lastIdx) x = baseX + (bx - baseX) * 0.92; // şutu çeken forvet topa yapışır
+            } else {
+              // Savunan takım kendi yarısına çekilir, sadece hafifçe baskı yapar.
+              const press = i === 0 ? 0.02 : 0.1;
+              x = baseX + (bx - baseX) * press;
+            }
+            x = Math.min(0.97, Math.max(0.03, x));
+            const toBallY = (by - py) * (isAttack ? 0.22 : 0.1) * (i === 0 ? 0.25 : 1);
+            const wob = Math.sin(now / 420 + i * 1.7 + t) * 0.01 * dir;
             el.setAttribute("transform", `translate(${fx(x + wob).toFixed(1)} ${fy(py + toBallY).toFixed(1)})`);
           });
         }
@@ -198,31 +214,71 @@ export function FootballPitch({
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-xl" role="img" aria-label="Futbol sahası">
       <defs>
-        <pattern id="stripes" width="80" height={H} patternUnits="userSpaceOnUse">
-          <rect width="40" height={H} fill="#15803d" />
-          <rect x="40" width="40" height={H} fill="#16a34a" />
+        <pattern id="stripes" width="90" height={H} patternUnits="userSpaceOnUse">
+          <rect width="45" height={H} fill="#15803d" />
+          <rect x="45" width="45" height={H} fill="#16a34a" />
         </pattern>
         <radialGradient id="pitchFlood" cx="50%" cy="50%" r="60%">
           <stop offset="60%" stopColor="#000" stopOpacity="0" />
           <stop offset="100%" stopColor="#000" stopOpacity="0.45" />
         </radialGradient>
+        <pattern id="net" width="9" height="9" patternUnits="userSpaceOnUse">
+          <path d="M0 0 L9 9 M9 0 L0 9" stroke="#ffffff70" strokeWidth="1" />
+        </pattern>
       </defs>
       <rect width={W} height={H} fill="#0b1020" />
-      <rect x={PAD - 14} y={PAD - 14} width={W - 2 * PAD + 28} height={H - 2 * PAD + 28} fill="url(#stripes)" rx="6" />
-      <g fill="none" stroke={lines} strokeWidth="2.2">
+      <rect x={PAD - 16} y={PAD - 16} width={W - 2 * PAD + 32} height={H - 2 * PAD + 32} fill="url(#stripes)" rx="8" />
+      <g fill="none" stroke={lines} strokeWidth="2.6">
         <rect x={PAD} y={PAD} width={W - 2 * PAD} height={H - 2 * PAD} />
         <line x1={W / 2} y1={PAD} x2={W / 2} y2={H - PAD} />
-        <circle cx={W / 2} cy={H / 2} r="52" />
-        <rect x={PAD} y={H / 2 - 100} width="110" height="200" />
-        <rect x={PAD} y={H / 2 - 50} width="42" height="100" />
-        <rect x={W - PAD - 110} y={H / 2 - 100} width="110" height="200" />
-        <rect x={W - PAD - 42} y={H / 2 - 50} width="42" height="100" />
-        <path d={`M${PAD + 110} ${H / 2 - 40} A52 52 0 0 1 ${PAD + 110} ${H / 2 + 40}`} />
-        <path d={`M${W - PAD - 110} ${H / 2 - 40} A52 52 0 0 0 ${W - PAD - 110} ${H / 2 + 40}`} />
+        <circle cx={W / 2} cy={H / 2} r="68" />
+        <circle cx={W / 2} cy={H / 2} r="2.4" fill={lines} />
+        {/* Ceza sahaları */}
+        <rect x={PAD} y={H / 2 - 132} width="146" height="264" />
+        <rect x={PAD} y={H / 2 - 62} width="56" height="124" />
+        <rect x={W - PAD - 146} y={H / 2 - 132} width="146" height="264" />
+        <rect x={W - PAD - 56} y={H / 2 - 62} width="56" height="124" />
+        {/* Penaltı noktaları ve yayları */}
+        <circle cx={PAD + 104} cy={H / 2} r="2.4" fill={lines} />
+        <circle cx={W - PAD - 104} cy={H / 2} r="2.4" fill={lines} />
+        <path d={`M${PAD + 146} ${H / 2 - 56} A68 68 0 0 1 ${PAD + 146} ${H / 2 + 56}`} />
+        <path d={`M${W - PAD - 146} ${H / 2 - 56} A68 68 0 0 0 ${W - PAD - 146} ${H / 2 + 56}`} />
+        {/* Köşe yayları */}
+        <path d={`M${PAD} ${PAD + 16} A16 16 0 0 0 ${PAD + 16} ${PAD}`} />
+        <path d={`M${PAD} ${H - PAD - 16} A16 16 0 0 1 ${PAD + 16} ${H - PAD}`} />
+        <path d={`M${W - PAD} ${PAD + 16} A16 16 0 0 1 ${W - PAD - 16} ${PAD}`} />
+        <path d={`M${W - PAD} ${H - PAD - 16} A16 16 0 0 0 ${W - PAD - 16} ${H - PAD}`} />
       </g>
-      {/* Kaleler */}
-      <rect x={PAD - 14} y={H / 2 - 30} width="14" height="60" fill="#ffffff22" stroke="#fff" strokeWidth="2" />
-      <rect x={W - PAD} y={H / 2 - 30} width="14" height="60" fill="#ffffff22" stroke="#fff" strokeWidth="2" />
+
+      {/* Kaleler: direk + üst direk çerçevesi, içinde gerçekçi file deseni */}
+      <g>
+        <rect x={PAD - GOAL_W} y={H / 2 - GOAL_H / 2} width={GOAL_W} height={GOAL_H} fill="url(#net)" fillOpacity="0.9" />
+        <rect
+          x={PAD - GOAL_W}
+          y={H / 2 - GOAL_H / 2}
+          width={GOAL_W}
+          height={GOAL_H}
+          fill="none"
+          stroke="#f8fafc"
+          strokeWidth="3.5"
+          strokeLinejoin="round"
+        />
+        <line x1={PAD} y1={H / 2 - GOAL_H / 2} x2={PAD} y2={H / 2 + GOAL_H / 2} stroke="#f8fafc" strokeWidth="3.5" />
+      </g>
+      <g>
+        <rect x={W - PAD} y={H / 2 - GOAL_H / 2} width={GOAL_W} height={GOAL_H} fill="url(#net)" fillOpacity="0.9" />
+        <rect
+          x={W - PAD}
+          y={H / 2 - GOAL_H / 2}
+          width={GOAL_W}
+          height={GOAL_H}
+          fill="none"
+          stroke="#f8fafc"
+          strokeWidth="3.5"
+          strokeLinejoin="round"
+        />
+        <line x1={W - PAD} y1={H / 2 - GOAL_H / 2} x2={W - PAD} y2={H / 2 + GOAL_H / 2} stroke="#f8fafc" strokeWidth="3.5" />
+      </g>
       <rect width={W} height={H} fill="url(#pitchFlood)" pointerEvents="none" />
 
       {/* Oyuncular */}
@@ -238,16 +294,20 @@ export function FootballPitch({
               }}
             >
               <title>{label}</title>
-              <circle r="8.5" fill={`hsl(${t === 0 ? hh : ah} 80% ${i === 0 ? 30 : 52}%)`} stroke="#0b1020" strokeWidth="1.5" />
-              <circle r="3" cy="-1" fill="#fff" fillOpacity="0.5" />
+              <ellipse cy="9.5" rx="9" ry="3" fill="#000" fillOpacity="0.3" />
+              <circle r="11.5" fill={`hsl(${t === 0 ? hh : ah} 80% ${i === 0 ? 28 : 50}%)`} stroke="#0b1020" strokeWidth="2" />
+              <circle r="4" cy="-1.5" fill="#fff" fillOpacity="0.55" />
+              <text y="3.5" textAnchor="middle" fontSize="9" fontWeight="800" fill="#fff" style={{ pointerEvents: "none" }}>
+                {i === 0 ? "K" : i}
+              </text>
               <text
-                y="19"
+                y="25"
                 textAnchor="middle"
-                fontSize="8.5"
+                fontSize="10"
                 fontWeight="700"
                 fill="#fff"
                 stroke="#0b1020"
-                strokeWidth="2.5"
+                strokeWidth="3"
                 paintOrder="stroke"
                 style={{ pointerEvents: "none" }}
               >
@@ -260,30 +320,30 @@ export function FootballPitch({
 
       {/* Top */}
       <g ref={ballRef}>
-        <ellipse cy="8" rx="6" ry="2.2" fill="#000" fillOpacity="0.35" />
-        <circle r="6.2" fill="#fff" stroke="#111" strokeWidth="1.2" />
-        <circle r="2.2" fill="#111" />
+        <ellipse cy="9" rx="7.5" ry="2.6" fill="#000" fillOpacity="0.35" />
+        <circle r="7.6" fill="#fff" stroke="#111" strokeWidth="1.4" />
+        <circle r="2.6" fill="#111" />
       </g>
 
       {/* Skor tabelası */}
       <g>
-        <rect x={W / 2 - 62} y="4" width="124" height="28" rx="8" fill="#0f172a" fillOpacity="0.92" stroke="#fbbf24" strokeWidth="1.4" />
-        <text ref={scoreRef} x={W / 2 - 8} y="23" textAnchor="middle" fontSize="17" fontWeight="800" fill="#fff">
+        <rect x={W / 2 - 74} y="6" width="148" height="34" rx="9" fill="#0f172a" fillOpacity="0.92" stroke="#fbbf24" strokeWidth="1.6" />
+        <text ref={scoreRef} x={W / 2 - 10} y="29" textAnchor="middle" fontSize="20" fontWeight="800" fill="#fff">
           0 - 0
         </text>
-        <text ref={clockRef} x={W / 2 + 40} y="23" textAnchor="middle" fontSize="13" fontWeight="700" fill="#fbbf24">
+        <text ref={clockRef} x={W / 2 + 48} y="29" textAnchor="middle" fontSize="15" fontWeight="700" fill="#fbbf24">
           0'
         </text>
       </g>
       <g ref={bannerRef} style={{ opacity: 0, transition: "opacity .2s" }}>
-        <rect x={W / 2 - 170} y={H / 2 - 28} width="340" height="56" rx="14" fill="#000" fillOpacity="0.72" stroke="#fde047" strokeWidth="2" />
-        <text ref={bannerText} x={W / 2} y={H / 2 + 9} textAnchor="middle" fontSize="24" fontWeight="900" fill="#fde047">
+        <rect x={W / 2 - 200} y={H / 2 - 32} width="400" height="64" rx="16" fill="#000" fillOpacity="0.72" stroke="#fde047" strokeWidth="2.4" />
+        <text ref={bannerText} x={W / 2} y={H / 2 + 10} textAnchor="middle" fontSize="27" fontWeight="900" fill="#fde047">
           GOOOL!
         </text>
       </g>
       <g ref={missRef} style={{ opacity: 0, transition: "opacity .2s" }}>
-        <rect x={W / 2 - 150} y={H / 2 - 24} width="300" height="48" rx="12" fill="#000" fillOpacity="0.68" stroke="#f87171" strokeWidth="2" />
-        <text ref={missText} x={W / 2} y={H / 2 + 8} textAnchor="middle" fontSize="19" fontWeight="800" fill="#f87171">
+        <rect x={W / 2 - 175} y={H / 2 - 27} width="350" height="54" rx="13" fill="#000" fillOpacity="0.68" stroke="#f87171" strokeWidth="2.2" />
+        <text ref={missText} x={W / 2} y={H / 2 + 9} textAnchor="middle" fontSize="21" fontWeight="800" fill="#f87171">
           ŞUT KAÇTI!
         </text>
       </g>
