@@ -178,7 +178,7 @@ function VirtualFootballPage() {
   return (
     <div className="min-h-screen pb-10">
       <SiteHeader viewer={data.viewer} />
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6">
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">Her dakika yeni maçlar</p>
           <h1 className="text-3xl">⚽ Sanal Futbol</h1>
@@ -201,9 +201,7 @@ function VirtualFootballPage() {
             {sameRound ? "Sanal maç için en az 2 takım gerekiyor. Yönetimden takım ekle." : "Maçlar hazırlanıyor…"}
           </p>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
-            <div className="space-y-4">
-              {/* Saha */}
+          <>
               {watched && (
                 <section className="match-card space-y-2 p-3" aria-label="Saha">
                   <div className="flex items-center justify-between gap-2 text-sm">
@@ -227,7 +225,8 @@ function VirtualFootballPage() {
                   />
                 </section>
               )}
-
+          <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
+            <div className="space-y-4">
               {/* Maçlar */}
               {fixtures.map((f) => {
                 const min = Math.floor(minuteFor());
@@ -402,6 +401,7 @@ function VirtualFootballPage() {
               )}
             </aside>
           </div>
+          </>
         )}
 
         {data.previous.some((p) => p.matches.length > 0) && (
