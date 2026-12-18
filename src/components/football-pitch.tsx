@@ -55,6 +55,8 @@ const BODY = [
 ];
 const LEGS_A = ["..LL..LL..", "..LL..LL..", ".BBB..BB..", ];
 const LEGS_B = ["..LL..LL..", "..LL..LL..", "..BB..BBB.", ];
+// Vuruş/şut pozu: arka bacak kök salmış, ön bacak topa doğru uzanmış kramponla.
+const LEGS_KICK = ["..L....LL.", ".LL....BB.", "L......BB.", ];
 
 
 /** HSL → #rrggbb (her tarayıcıda aynı görünsün diye). */
@@ -128,15 +130,19 @@ type PhaseKind = "goal" | "miss" | "build";
 type Phase = { from: number; to: number; side: "h" | "a"; kind: PhaseKind; pts: Pt[]; shotAt?: number | undefined };
 
 const ease = (t: number) => t * t * (3 - 2 * t);
-/** Dizili noktalar üzerinde yumuşak geçişli (pas pas ilerleyen) bir konum bulur. */
-function pathPoint(points: Pt[], t: number): Pt {
+
+/** pathPoint ile aynı hesap, ama hangi pas bacağında olunduğunu (segment) ve o bacaktaki ham ilerlemeyi de döner —
+ * pas anını (segment başlangıcı) yakalayıp oradaki oyuncuyu "vuruş" pozuna sokmak ve topa kavis vermek için. */
+function pathSeg(points: Pt[], t: number): { pos: Pt; idx: number; local: number; segDist: number } {
   const segs = points.length - 1;
   const segT = Math.min(0.999999, Math.max(0, t)) * segs;
   const idx = Math.min(segs - 1, Math.floor(segT));
-  const local = ease(segT - idx);
+  const rawLocal = segT - idx;
+  const local = ease(rawLocal);
   const a = points[idx] as Pt;
   const b = points[idx + 1] as Pt;
-  return { x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local };
+  const segDist = Math.hypot(b.x - a.x, b.y - a.y);
+  return { pos: { x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local }, idx, local: rawLocal, segDist };
 }
 
 /**
@@ -206,6 +212,8 @@ export function FootballPitch({
 }) {
   const playerRefs = useRef<(SVGGElement | null)[]>([]);
   const ballRef = useRef<SVGGElement | null>(null);
+  const ballSpinRef = useRef<SVGGElement | null>(null);
+  const ballShadowRef = useRef<SVGEllipseElement | null>(null);
   const bannerRef = useRef<SVGGElement | null>(null);
   const bannerText = useRef<SVGTextElement | null>(null);
   const missRef = useRef<SVGGElement | null>(null);
@@ -215,6 +223,12 @@ export function FootballPitch({
   const phases = useMemo(() => buildPhases(seed, strongHome, events), [seed, strongHome, events]);
   const hh = hue(homeId);
   const ah = (hue(awayId) + (Math.abs(hue(awayId) - hh) < 40 ? 120 : 0)) % 360;
+  // Top dönüşü (yuvarlanma hızına göre sürekli spin) ve son konum, hız hesaplamak için.
+  const spinRef = useRef(0);
+  const lastBallPos = useRef<Pt>({ x: 0.5, y: 0.5 });
+  // Hangi oyuncu şu an vuruş pozunda, ne zamana kadar (performance.now() damgası).
+  const kickerRef = useRef<{ key: number; until: number } | null>(null);
+  const lastSegIdx = useRef<number>(-1);
 
   useEffect(() => {
     let raf = 0;
@@ -224,20 +238,57 @@ export function FootballPitch({
       const min = minute();
       // Koşu animasyonu: iki kare arasında geçiş (yaklaşık saniyede 6 adım).
       const stepB = Math.floor(now / 170) % 2 === 1;
-      playerRefs.current.forEach((el) => {
+      const kicker = kickerRef.current && kickerRef.current.until > now ? kickerRef.current.key : -1;
+      playerRefs.current.forEach((el, key) => {
         if (!el) return;
         const a = el.querySelector<SVGGElement>(".frame-a");
         const b = el.querySelector<SVGGElement>(".frame-b");
-        if (a) a.style.display = stepB ? "none" : "";
-        if (b) b.style.display = stepB ? "" : "none";
+        const k = el.querySelector<SVGGElement>(".frame-kick");
+        if (key === kicker) {
+          if (a) a.style.display = "none";
+          if (b) b.style.display = "none";
+          if (k) k.style.display = "";
+        } else {
+          if (a) a.style.display = stepB ? "none" : "";
+          if (b) b.style.display = stepB ? "" : "none";
+          if (k) k.style.display = "none";
+        }
       });
       const cur = phases.find((p) => min >= p.from && min < p.to) ?? phases[phases.length - 1];
       let missNow = false;
+      let liftNorm = 0; // topun havadaki yüksekliği (0–1 alan birimi), pas/şut kavisini simüle eder
       if (cur) {
         const prog = Math.min(1, Math.max(0, (min - cur.from) / (cur.to - cur.from)));
         // Top orta sahadan hücum alanına doğru 3-4 pasla ilerler (ease'li, düz bir çizgide değil).
-        let { x: bx, y: by } = pathPoint(cur.pts, prog);
+        const seg = pathSeg(cur.pts, prog);
+        let { x: bx, y: by } = seg.pos;
         by += Math.sin(now / 280) * 0.012;
+
+        // Pas kavisi: her bacağın ortasında top en yüksek noktada, başında/sonunda yerde — uzun paslarda daha belirgin.
+        liftNorm = Math.sin(Math.min(1, Math.max(0, seg.local)) * Math.PI) * Math.min(0.1, 0.03 + seg.segDist * 0.22);
+
+        // Yeni bir pas bacağına girildiğinde: topu atan/karşılayan en yakın oyuncuyu kısa süreliğine vuruş pozuna sok.
+        if (seg.idx !== lastSegIdx.current) {
+          lastSegIdx.current = seg.idx;
+          const teamOffset = cur.side === "h" ? 0 : VF_TEAM_SIZE;
+          let bestKey = -1;
+          let bestD = Infinity;
+          for (let i = 0; i < VF_TEAM_SIZE; i++) {
+            const el = playerRefs.current[teamOffset + i];
+            if (!el) continue;
+            const tr = el.getAttribute("transform") ?? "";
+            const m2 = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(tr);
+            if (!m2) continue;
+            const px = Number(m2[1]);
+            const py = Number(m2[2]);
+            const d = Math.hypot(px - fx(bx), py - fy(by));
+            if (d < bestD) {
+              bestD = d;
+              bestKey = teamOffset + i;
+            }
+          }
+          if (bestKey >= 0) kickerRef.current = { key: bestKey, until: now + 220 };
+        }
 
         const goalNow = events.find((e) => min >= e.min - 0.6 && min <= e.min + 1.6);
         if (goalNow) {
@@ -246,6 +297,7 @@ export function FootballPitch({
           const k = Math.min(1, Math.max(0, (min - (goalNow.min - 0.6)) / 0.9));
           bx = bx + (gx - bx) * k;
           by = by + (0.5 - by) * k;
+          liftNorm = Math.sin(Math.min(1, k) * Math.PI) * 0.07; // şutun ağlara giderken çizdiği hafif kavis
         } else if (cur.kind === "miss" && cur.shotAt !== undefined) {
           // Kaçan şut: top kaleye yaklaşır, kaleciye/dışarı çarpıp hızla geri sekiyor.
           const gx = cur.side === "h" ? 0.95 : 0.05;
@@ -253,15 +305,34 @@ export function FootballPitch({
           if (min >= approachStart && min <= cur.shotAt) {
             const k = Math.min(1, Math.max(0, (min - approachStart) / 0.9));
             bx = bx + (gx - bx) * ease(k);
+            liftNorm = Math.sin(Math.min(1, k) * Math.PI) * 0.09; // şut havalanışı
           } else if (min > cur.shotAt && min <= cur.shotAt + 2) {
             const back = cur.side === "h" ? 0.68 : 0.32;
             const k2 = Math.min(1, (min - cur.shotAt) / 2);
             bx = gx + (back - gx) * ease(k2);
+            liftNorm = Math.sin(Math.min(1, k2) * Math.PI) * 0.05; // kaleciden/direkten sekme kavisi
             missNow = min <= cur.shotAt + 1.3;
           }
         }
 
-        ballRef.current?.setAttribute("transform", `translate(${fx(bx).toFixed(1)} ${fy(by).toFixed(1)})`);
+        const ballPxX = fx(bx);
+        const ballPxY = fy(by) - liftNorm * (H - 2 * PADY);
+        ballRef.current?.setAttribute("transform", `translate(${ballPxX.toFixed(1)} ${ballPxY.toFixed(1)})`);
+        // Top hızına göre sürekli dönüş (yuvarlanma/şut dönüşü).
+        const dx = bx - lastBallPos.current.x;
+        const dy = by - lastBallPos.current.y;
+        const speed = Math.hypot(dx, dy);
+        spinRef.current = (spinRef.current + speed * 2600) % 360;
+        lastBallPos.current = { x: bx, y: by };
+        ballSpinRef.current?.setAttribute("transform", `rotate(${spinRef.current.toFixed(1)})`);
+        // Gölge zeminde kalır; top havalandıkça gölge küçülüp topla arası açılır (yükseklik hissi).
+        if (ballShadowRef.current) {
+          const liftPx = liftNorm * (H - 2 * PADY);
+          ballShadowRef.current.setAttribute("cy", (liftPx + 9).toFixed(1));
+          const shrink = Math.max(0.45, 1 - liftNorm * 3.2);
+          ballShadowRef.current.setAttribute("rx", (9 * shrink).toFixed(1));
+          ballShadowRef.current.setAttribute("ry", (3 * shrink).toFixed(1));
+        }
         // Takımlar topa doğru kayar.
         const shift = (bx - 0.5) * 0.36;
         for (let t = 0; t < 2; t++) {
@@ -452,6 +523,9 @@ export function FootballPitch({
               <g className="frame-b" style={{ display: "none" }}>
                 <Sprite rows={LEGS_B} colors={colors} />
               </g>
+              <g className="frame-kick" style={{ display: "none" }}>
+                <Sprite rows={LEGS_KICK} colors={colors} />
+              </g>
               {[true, false].map((outline) => (
                 <text
                   key={outline ? "o" : "f"}
@@ -473,10 +547,10 @@ export function FootballPitch({
         }),
       )}
 
-      {/* Piksel top */}
+      {/* Piksel top: gölge zeminde sabit kalır, top kendi grubunda yükselir/döner (pas-şut kavisi + yuvarlanma dönüşü). */}
       <g ref={ballRef}>
-        <ellipse cy="9" rx="9" ry="3" fill="#000" fillOpacity="0.35" />
-        <g shapeRendering="crispEdges">
+        <ellipse ref={ballShadowRef} cx="0" cy="9" rx="9" ry="3" fill="#000" fillOpacity="0.35" />
+        <g ref={ballSpinRef} shapeRendering="crispEdges">
           {ball.map((b, i) => (
             <rect key={i} x={b.x * 2.6 - 9.1} y={b.y * 2.6 - 9.1} width="2.6" height="2.6" fill={b.k ? "#111" : "#fff"} />
           ))}
