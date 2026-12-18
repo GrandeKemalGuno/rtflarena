@@ -171,13 +171,19 @@ function buildPhases(seed: number, strongH: number, events: VfEvent[]): Phase[] 
     }
 
     // Orta sahadan başlayıp 5-7 pasla hücum alanına ilerleyen nokta dizisi (evre uzun olduğu için daha çok pas).
+    // Top, gerçek pas mesafelerini andırsın diye her adımda önceki şeride yakın bir şeride geçer (koridor/kanat/koridor
+    // gibi), tamamen rastgele bir uçtan diğerine sıçramaz; derinlik de düzenli olarak ileri gider.
     const n = 5 + Math.floor(rand() * 3);
-    const pts: Pt[] = [{ x: 0.5, y: 0.42 + rand() * 0.16 }];
+    let prevY = 0.42 + rand() * 0.16;
+    const pts: Pt[] = [{ x: 0.5, y: prevY }];
     for (let k = 0; k < n; k++) {
       const prog = (k + 1) / n;
       const maxDepth = kind === "build" ? 0.3 : 0.46;
       const depth = 0.08 + prog * maxDepth * (0.7 + rand() * 0.5);
-      pts.push({ x: 0.5 + dir * Math.min(0.46, depth), y: 0.14 + rand() * 0.72 });
+      // Bir sonraki pasın hedefi, bir önceki şeritten en fazla ~0.3 uzağa gidebilir (gerçekçi pas mesafesi).
+      const nextY = Math.min(0.86, Math.max(0.14, prevY + (rand() - 0.5) * 0.6));
+      prevY = nextY;
+      pts.push({ x: 0.5 + dir * Math.min(0.46, depth), y: nextY });
     }
     phases.push({ from: m, to: m + len, side, kind, pts, shotAt });
     m += len;
@@ -333,16 +339,24 @@ export function FootballPitch({
           ballShadowRef.current.setAttribute("rx", (9 * shrink).toFixed(1));
           ballShadowRef.current.setAttribute("ry", (3 * shrink).toFixed(1));
         }
-        // Takımlar topa doğru kayar.
-        const shift = (bx - 0.5) * 0.36;
+        // Takımlar topa göre gerçek bir hücum/savunma düzeni kurar: hücum eden taraf hattı ileri iter ve
+        // mevkiine göre (defans az, orta saha orta, forvet en çok) topun şeridine yaklaşır; savunan taraf
+        // kendi yarı sahasında kompakt kalır. Sadece topa "kaymak" yerine pozisyon alıyor hissi bunu sağlar.
         for (let t = 0; t < 2; t++) {
           const dir = t === 0 ? 1 : -1;
+          const isAttacking = (t === 0 && cur.side === "h") || (t === 1 && cur.side === "a");
+          // Mevkiye göre ağırlıklar: 0=kaleci, 1-3=defans, 4-5=orta saha, 6=forvet.
+          const pushByRole = [0.01, 0.07, 0.07, 0.07, 0.14, 0.14, 0.2];
+          const yPullByRole = [0.04, 0.16, 0.16, 0.16, 0.32, 0.32, 0.46];
           FORMATION.forEach(([px, py], i) => {
             const el = playerRefs.current[t * VF_TEAM_SIZE + i];
             if (!el) return;
             const baseX = t === 0 ? px * 0.82 + 0.02 : 1 - (px * 0.82 + 0.02);
-            const x = Math.min(0.97, Math.max(0.03, baseX + shift * (i === 0 ? 0.2 : 1)));
-            const toBallY = (by - py) * 0.12 * (i === 0 ? 0.3 : 1);
+            // Hücum eden takım hattı topun derinliğine kadar ileri çıkar; savunan takım hafifçe geri çekilip toparlanır.
+            const push = isAttacking ? pushByRole[i]! + Math.max(0, (bx - 0.5) * dir) * 0.22 : -pushByRole[i]! * 0.6;
+            const x = Math.min(0.97, Math.max(0.03, baseX + dir * push));
+            const yPull = yPullByRole[i]!;
+            const toBallY = (by - py) * yPull;
             const wob = Math.sin(now / 420 + i * 1.7 + t) * 0.012 * dir;
             el.setAttribute("transform", `translate(${fx(x + wob).toFixed(1)} ${fy(py + toBallY).toFixed(1)})`);
           });
